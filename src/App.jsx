@@ -57,6 +57,7 @@ import {
   PayslipModal,
   ProjectModal,
   PwaInstallModal,
+  RemoveUserModal,
   UserModal
 } from './components/modals/StudioModals';
 import { ClaimsTab } from './components/tabs/ClaimsTab';
@@ -167,7 +168,12 @@ export default function App() {
     return { year: now.getFullYear(), month: now.getMonth() };
   });
   const [payrollMonth] = useState(() => getCurrentMonthLabel());
-  const [payrollPublished, setPayrollPublished] = useState(false);
+  const [payrollPublished, setPayrollPublished] = useState(
+    () => Boolean(initialCache?.payrollPublishedMonths?.[getCurrentMonthLabel()]?.isPublished)
+  );
+  const [payrollPublishedBy, setPayrollPublishedBy] = useState(
+    () => initialCache?.payrollPublishedMonths?.[getCurrentMonthLabel()]?.publishedBy || ''
+  );
 
   // Filters & Modals
   const [selectedDesignerFilter, setSelectedDesignerFilter] = useState('all');
@@ -176,6 +182,7 @@ export default function App() {
   const [showProjectModal, setShowProjectModal] = useState(false);
   const [showHolidayModal, setShowHolidayModal] = useState(false);
   const [showUserModal, setShowUserModal] = useState(false);
+  const [userToDelete, setUserToDelete] = useState(null);
   const [expandedProjects, setExpandedProjects] = useState({});
   const [payslipStaffId, setPayslipStaffId] = useState(null);
   const [editingStaffId, setEditingStaffId] = useState(null);
@@ -216,6 +223,7 @@ export default function App() {
   }));
 
   const [userForm, setUserForm] = useState(() => ({
+    staffNo: '',
     dateJoined: getTodayIso(),
     name: '',
     icNo: '',
@@ -291,13 +299,30 @@ export default function App() {
           ratings,
           leaves,
           claims,
-          holidays
+          holidays,
+          payrollPublishedMonths: {
+            [payrollMonth]: {
+              isPublished: payrollPublished,
+              publishedBy: payrollPublishedBy
+            }
+          }
         })
       );
     } catch {
       // Ignore storage quota errors
     }
-  }, [staffList, projects, logs, ratings, leaves, claims, holidays]);
+  }, [
+    staffList,
+    projects,
+    logs,
+    ratings,
+    leaves,
+    claims,
+    holidays,
+    payrollMonth,
+    payrollPublished,
+    payrollPublishedBy
+  ]);
 
   // --- SUPABASE CLOUD SYNC ---
   const loadCloudData = useCallback(
@@ -385,6 +410,13 @@ export default function App() {
         setLeaves(mappedLeaves);
         setClaims(mappedClaims);
         setHolidays(mappedHolidays);
+
+        const matchedPayrollRun = (fetched.payrollRunRows || []).find(
+          (pr) => pr.payroll_month === payrollMonth
+        );
+        setPayrollPublished(Boolean(matchedPayrollRun?.is_published));
+        setPayrollPublishedBy(matchedPayrollRun?.published_by || '');
+
         setCloudStatus('connected');
         setLastSyncedAt(
           new Date().toLocaleTimeString('en-GB', {
@@ -442,7 +474,7 @@ export default function App() {
         setIsSyncingData(false);
       }
     },
-    [triggerToast]
+    [payrollMonth, triggerToast]
   );
 
   // Sync from Supabase after sign-in and on reconnect
@@ -892,10 +924,11 @@ export default function App() {
     triggerToast('Updated holiday visibility for Designers & Chief Designer.');
   };
 
-  const resetUserForm = () => {
+  const resetUserForm = (prefillStaffNo = nextStaffNo) => {
     setEditingStaffId(null);
     setShowUserModal(false);
     setUserForm({
+      staffNo: prefillStaffNo,
       dateJoined: getTodayIso(),
       name: '',
       icNo: '',
@@ -917,6 +950,7 @@ export default function App() {
     setEditingStaffId(member.id);
     setShowUserModal(true);
     setUserForm({
+      staffNo: member.staffNo || nextStaffNo,
       dateJoined: member.dateJoined || getTodayIso(),
       name: member.name || '',
       icNo: member.icNo || '',
@@ -938,6 +972,46 @@ export default function App() {
     e.preventDefault();
     if (!userForm.name.trim()) return;
 
+    const cleanEmail = (
+      userForm.email.trim() ||
+      `${userForm.name.trim().toLowerCase().replace(/\s+/g, '.')}@pplus.my`
+    ).toLowerCase();
+
+    if (/\.(local|localhost|invalid|test)$/i.test(cleanEmail)) {
+      triggerToast(
+        'Please use a valid email domain (e.g. name@pplus.my) — .local domains cannot sync with Supabase Auth.',
+        'info'
+      );
+      return;
+    }
+
+    if ((!editingStaffId || userForm.password.trim()) && userForm.password.trim().length < 6) {
+      triggerToast('Login password must be at least 6 characters for Supabase Cloud Auth.', 'info');
+      return;
+    }
+
+    const isCurrentMasterAdmin = Boolean(currentStaffProfile?.isMasterAdmin);
+    const normalizedStaffNo = (
+      isCurrentMasterAdmin && userForm.staffNo?.trim()
+        ? userForm.staffNo.trim().toUpperCase()
+        : editingStaffId
+        ? staffList.find((s) => s.id === editingStaffId)?.staffNo || nextStaffNo
+        : nextStaffNo
+    );
+
+    const duplicateStaffNo = staffList.find(
+      (s) =>
+        s.id !== editingStaffId &&
+        (s.staffNo || '').trim().toUpperCase() === normalizedStaffNo
+    );
+    if (duplicateStaffNo) {
+      triggerToast(
+        `Staff Number "${normalizedStaffNo}" is already assigned to ${duplicateStaffNo.name}.`,
+        'info'
+      );
+      return;
+    }
+
     const initials = userForm.name
       .trim()
       .split(/\s+/)
@@ -945,11 +1019,6 @@ export default function App() {
       .join('')
       .toUpperCase()
       .slice(0, 2);
-
-    const cleanEmail = (
-      userForm.email.trim() ||
-      `${userForm.name.trim().toLowerCase().replace(/\s+/g, '.')}@pplus.my`
-    ).toLowerCase();
 
     const appRole = resolveAppRoleFromDesignation(userForm.designation, cleanEmail);
     const roleMapping =
@@ -973,6 +1042,7 @@ export default function App() {
         (existing?.email || '').trim().toLowerCase() === MASTER_ADMIN_EMAIL;
 
       const dbUpdatePayload = {
+        staff_no: normalizedStaffNo,
         date_joined: dateJoinedVal,
         full_name: userForm.name.trim(),
         ic_passport_no: userForm.icNo.trim() || null,
@@ -988,14 +1058,18 @@ export default function App() {
         status: isMaster ? 'Active' : userForm.status
       };
 
+      let editAuthNote = '';
       if (sbStudio.isConfigured && isOnline) {
         try {
           await sbStudio.updateRow('staff_profiles', editingStaffId, dbUpdatePayload);
           if (!isMaster && userForm.password.trim()) {
             try {
               await sbStudio.signUpAuthUser(cleanEmail, userForm.password.trim());
-            } catch {
-              // User may already exist in Supabase Auth
+            } catch (authErr) {
+              const msg = authErr.message || '';
+              if (!/already registered/i.test(msg)) {
+                editAuthNote = msg;
+              }
             }
           }
         } catch (err) {
@@ -1008,6 +1082,7 @@ export default function App() {
           if (s.id !== editingStaffId) return s;
           const updatedRecord = {
             ...s,
+            staffNo: normalizedStaffNo,
             dateJoined: dateJoinedVal,
             name: userForm.name.trim(),
             role: isMaster ? 'Director' : roleMapping,
@@ -1037,17 +1112,24 @@ export default function App() {
           return updatedRecord;
         })
       );
-      triggerToast(
-        `Updated staff profile for ${userForm.name.trim()} (AL Entitled: ${calculatedAL}d).`
-      );
+      if (editAuthNote) {
+        triggerToast(
+          `Saved ${normalizedStaffNo}, but Cloud Auth returned: ${editAuthNote}`,
+          'info'
+        );
+      } else {
+        triggerToast(
+          `Updated ${normalizedStaffNo} — ${userForm.name.trim()} (AL Entitled: ${calculatedAL}d).`
+        );
+      }
       resetUserForm();
       return;
     }
 
-    const assignedPassword = userForm.password.trim() || 'pplus123';
+    const assignedPassword = userForm.password.trim();
     let newStaff = {
       id: `staff-${Date.now()}`,
-      staffNo: nextStaffNo,
+      staffNo: normalizedStaffNo,
       dateJoined: dateJoinedVal,
       name: userForm.name.trim(),
       role: roleMapping,
@@ -1083,7 +1165,7 @@ export default function App() {
     if (sbStudio.isConfigured && isOnline) {
       try {
         const dbRow = await sbStudio.insertRow('staff_profiles', {
-          staff_no: nextStaffNo,
+          staff_no: normalizedStaffNo,
           date_joined: dateJoinedVal,
           full_name: userForm.name.trim(),
           ic_passport_no: userForm.icNo.trim() || null,
@@ -1130,6 +1212,50 @@ export default function App() {
         `${newStaff.staffNo} — ${newStaff.name} added & cloud auth confirmed (AL: ${calculatedAL}d, MC: 15d).`
       );
     }
+  };
+
+  const handleConfirmRemoveUser = async (member) => {
+    if (!member) return;
+    if (
+      member.isMasterAdmin ||
+      (member.email || '').toLowerCase() === MASTER_ADMIN_EMAIL ||
+      member.id === currentStaffProfile?.id
+    ) {
+      setUserToDelete(null);
+      return;
+    }
+
+    if (sbStudio.isConfigured && isOnline) {
+      try {
+        await sbStudio.deleteRow('staff_profiles', member.id);
+      } catch (err) {
+        triggerToast(`Could not remove from Supabase (${err.message})`, 'info');
+        setUserToDelete(null);
+        return;
+      }
+    }
+
+    setStaffList((prev) => prev.filter((s) => s.id !== member.id));
+    setLogs((prev) => prev.filter((l) => l.staffId !== member.id));
+    setRatings((prev) => prev.filter((r) => r.staffId !== member.id));
+    setLeaves((prev) => prev.filter((lv) => lv.staffId !== member.id));
+    setClaims((prev) => prev.filter((c) => c.staffId !== member.id));
+    setUserToDelete(null);
+    triggerToast(`Removed [${member.staffNo}] ${member.name} and revoked cloud access.`, 'info');
+  };
+
+  const handlePublishPayroll = async () => {
+    const publisherName = currentStaffProfile?.name || 'Director / HR';
+    if (sbStudio.isConfigured && isOnline) {
+      try {
+        await sbStudio.upsertPayrollRun(payrollMonth, true, publisherName);
+      } catch (err) {
+        triggerToast(`Published locally (${err.message})`, 'info');
+      }
+    }
+    setPayrollPublished(true);
+    setPayrollPublishedBy(publisherName);
+    triggerToast(`${payrollMonth} payslips generated and published to all active staff.`);
   };
 
   const handleToggleStaffStatus = async (staffId) => {
@@ -1739,13 +1865,15 @@ export default function App() {
 
           {activeTab === 'users' && currentRole !== 'staff' && (
             <UsersTab
+              authUser={currentStaffProfile}
               staffList={staffList}
               onOpenAddUser={() => {
-                resetUserForm();
+                resetUserForm(nextStaffNo);
                 setShowUserModal(true);
               }}
               onEditStaffClick={handleEditStaffClick}
               onToggleStaffStatus={handleToggleStaffStatus}
+              onRequestRemoveUser={setUserToDelete}
             />
           )}
 
@@ -1755,13 +1883,20 @@ export default function App() {
               currentRole={currentRole}
               payrollMonth={payrollMonth}
               payrollPublished={payrollPublished}
+              payrollPublishedBy={payrollPublishedBy}
               payrollRows={payrollRows}
               totalStudioPayroll={totalStudioPayroll}
-              onPublishPayroll={() => {
-                setPayrollPublished(true);
-                triggerToast(`${payrollMonth} payslips published to all active staff.`);
+              onPublishPayroll={handlePublishPayroll}
+              onOpenPayslip={(staffId) => {
+                if (!payrollPublished) {
+                  triggerToast(
+                    'Payslips are locked until HR or a Director generates and publishes payroll.',
+                    'info'
+                  );
+                  return;
+                }
+                setPayslipStaffId(staffId);
               }}
-              onOpenPayslip={setPayslipStaffId}
             />
           )}
         </main>
@@ -1845,13 +1980,20 @@ export default function App() {
 
       <UserModal
         isOpen={showUserModal}
-        onClose={resetUserForm}
+        onClose={() => resetUserForm()}
+        isMasterAdmin={Boolean(currentStaffProfile?.isMasterAdmin)}
         editingStaffId={editingStaffId}
         staffList={staffList}
         nextStaffNo={nextStaffNo}
         userForm={userForm}
         setUserForm={setUserForm}
         onSubmit={handleSaveStaffMember}
+      />
+
+      <RemoveUserModal
+        userToDelete={userToDelete}
+        onClose={() => setUserToDelete(null)}
+        onConfirm={handleConfirmRemoveUser}
       />
 
       <ClaimModal

@@ -312,28 +312,37 @@ export const sbStudio = {
   async fetchAllTables() {
     if (!supabase) throw new Error('Supabase is not configured');
 
-    const [staffRes, projRes, logsRes, ratingsRes, leavesRes, claimsRes, holidaysRes] =
-      await Promise.all([
-        supabase.from('staff_profiles').select('*').order('created_at', { ascending: true }),
-        supabase.from('projects').select('*').order('created_at', { ascending: false }),
-        supabase.from('daily_logs').select('*').order('created_at', { ascending: false }).limit(500),
-        supabase
-          .from('periodic_ratings')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(300),
-        supabase
-          .from('leave_applications')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(300),
-        supabase
-          .from('expense_claims')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(300),
-        supabase.from('studio_holidays').select('*').order('event_date', { ascending: true })
-      ]);
+    const [
+      staffRes,
+      projRes,
+      logsRes,
+      ratingsRes,
+      leavesRes,
+      claimsRes,
+      holidaysRes,
+      payrollRunsRes
+    ] = await Promise.all([
+      supabase.from('staff_profiles').select('*').order('created_at', { ascending: true }),
+      supabase.from('projects').select('*').order('created_at', { ascending: false }),
+      supabase.from('daily_logs').select('*').order('created_at', { ascending: false }).limit(500),
+      supabase
+        .from('periodic_ratings')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(300),
+      supabase
+        .from('leave_applications')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(300),
+      supabase
+        .from('expense_claims')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(300),
+      supabase.from('studio_holidays').select('*').order('event_date', { ascending: true }),
+      supabase.from('payroll_runs').select('*').order('updated_at', { ascending: false })
+    ]);
 
     const firstError = [
       staffRes.error,
@@ -342,7 +351,8 @@ export const sbStudio = {
       ratingsRes.error,
       leavesRes.error,
       claimsRes.error,
-      holidaysRes.error
+      holidaysRes.error,
+      payrollRunsRes.error
     ].find(Boolean);
 
     if (firstError) {
@@ -356,7 +366,8 @@ export const sbStudio = {
       ratingRows: ratingsRes.data || [],
       leaveRows: leavesRes.data || [],
       claimRows: claimsRes.data || [],
-      holidayRows: holidaysRes.data || []
+      holidayRows: holidaysRes.data || [],
+      payrollRunRows: payrollRunsRes.data || []
     };
   },
 
@@ -376,6 +387,33 @@ export const sbStudio = {
       .select()
       .single();
     if (error) throw new Error(error.message || `Failed to update ${table}`);
+    return data;
+  },
+
+  async deleteRow(table, id) {
+    if (!supabase) return false;
+    const { error } = await supabase.from(table).delete().eq('id', id);
+    if (error) throw new Error(error.message || `Failed to delete from ${table}`);
+    return true;
+  },
+
+  async upsertPayrollRun(payrollMonth, isPublished, publishedBy) {
+    if (!supabase) return null;
+    const { data, error } = await supabase
+      .from('payroll_runs')
+      .upsert(
+        {
+          payroll_month: payrollMonth,
+          is_published: Boolean(isPublished),
+          published_by: publishedBy || null,
+          published_at: isPublished ? new Date().toISOString() : null,
+          updated_at: new Date().toISOString()
+        },
+        { onConflict: 'payroll_month' }
+      )
+      .select()
+      .single();
+    if (error) throw new Error(error.message || 'Failed to save payroll publish status');
     return data;
   },
 

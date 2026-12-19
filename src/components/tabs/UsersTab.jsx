@@ -1,14 +1,26 @@
 import { useState } from 'react';
-import { Crown, Pencil, Search, UserCheck, UserMinus, UserPlus, UsersRound } from 'lucide-react';
+import {
+  AlertTriangle,
+  Crown,
+  Pencil,
+  Search,
+  Trash2,
+  UserCheck,
+  UserMinus,
+  UserPlus,
+  UsersRound
+} from 'lucide-react';
 import { MASTER_ADMIN_EMAIL, formatRM } from '../../constants/studioData';
 import { StatCard } from '../common/StatCard';
 import { StatusPill } from '../common/StatusBadges';
 
 export function UsersTab({
+  authUser,
   staffList,
   onOpenAddUser,
   onEditStaffClick,
-  onToggleStaffStatus
+  onToggleStaffStatus,
+  onRequestRemoveUser
 }) {
   const [statusFilter, setStatusFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -133,6 +145,10 @@ export function UsersTab({
               const isMasterAdmin =
                 Boolean(member.isMasterAdmin) ||
                 (member.email || '').toLowerCase() === MASTER_ADMIN_EMAIL;
+              const isSelf = authUser?.id === member.id;
+              const hasInvalidLocalDomain = /\.(local|localhost|invalid|test)$/i.test(
+                (member.email || '').trim()
+              );
               const alEntitled = member.leaveBalance?.AL?.entitled ?? 12;
               const alTaken = member.leaveBalance?.AL?.taken ?? 0;
               const mcEntitled = member.leaveBalance?.MC?.entitled ?? 15;
@@ -170,6 +186,15 @@ export function UsersTab({
                           </span>
                         )}
                         <StatusPill status={member.status} />
+                        {hasInvalidLocalDomain && (
+                          <span
+                            title="Supabase Auth rejects .local domains — edit email to a valid domain (e.g. @pplus.my) and set password to enable Cloud Sync"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold"
+                          >
+                            <AlertTriangle className="w-3 h-3 text-amber-600" />
+                            Invalid Sync Email (.local)
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-stone-600 font-medium">
                         {member.designation} •{' '}
@@ -211,7 +236,7 @@ export function UsersTab({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0 self-end lg:self-center">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0 self-end lg:self-center">
                     <button
                       type="button"
                       onClick={() => onEditStaffClick(member)}
@@ -221,17 +246,29 @@ export function UsersTab({
                       <span>Edit</span>
                     </button>
                     {!isMasterAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => onToggleStaffStatus(member.id)}
-                        className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition ${
-                          isActive
-                            ? 'bg-white hover:bg-rose-50 text-rose-700 border-rose-200'
-                            : 'bg-white hover:bg-emerald-50 text-emerald-700 border-emerald-200'
-                        }`}
-                      >
-                        {isActive ? 'Mark Resigned' : 'Mark Active'}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onToggleStaffStatus(member.id)}
+                          className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition ${
+                            isActive
+                              ? 'bg-white hover:bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-white hover:bg-emerald-50 text-emerald-700 border-emerald-200'
+                          }`}
+                        >
+                          {isActive ? 'Mark Resigned' : 'Mark Active'}
+                        </button>
+                        {!isSelf && (
+                          <button
+                            type="button"
+                            onClick={() => onRequestRemoveUser(member)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 text-xs font-bold transition"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Remove</span>
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>

@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   CalendarDays,
   Download,
   FileText,
@@ -7,6 +8,7 @@ import {
   Printer,
   Receipt,
   Smartphone,
+  Trash2,
   UploadCloud,
   Users
 } from 'lucide-react';
@@ -397,6 +399,7 @@ export function HolidayModal({ isOpen, onClose, holidayForm, setHolidayForm, onS
 export function UserModal({
   isOpen,
   onClose,
+  isMasterAdmin = false,
   editingStaffId,
   staffList,
   nextStaffNo,
@@ -404,9 +407,10 @@ export function UserModal({
   setUserForm,
   onSubmit
 }) {
-  const staffNoValue = editingStaffId
+  const defaultStaffNo = editingStaffId
     ? staffList.find((s) => s.id === editingStaffId)?.staffNo || nextStaffNo
     : nextStaffNo;
+  const staffNoValue = userForm.staffNo !== undefined ? userForm.staffNo : defaultStaffNo;
 
   return (
     <ModalShell
@@ -421,12 +425,27 @@ export function UserModal({
       <form onSubmit={onSubmit} className="p-5 sm:p-6 overflow-y-auto space-y-3.5">
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-bold text-stone-700 mb-1">Staff Number</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-bold text-stone-700">Staff Number *</label>
+              {isMasterAdmin && (
+                <span className="text-[10px] font-bold text-amber-700">Master Admin Editable</span>
+              )}
+            </div>
             <input
               type="text"
-              readOnly
+              required
+              readOnly={!isMasterAdmin}
               value={staffNoValue}
-              className="w-full rounded-xl border border-stone-200 bg-stone-100 p-2.5 text-xs font-mono font-bold text-stone-700"
+              onChange={(e) =>
+                isMasterAdmin &&
+                setUserForm({ ...userForm, staffNo: e.target.value.toUpperCase() })
+              }
+              placeholder="e.g., PA001"
+              className={
+                isMasterAdmin
+                  ? `${inputCls} font-mono font-bold uppercase`
+                  : 'w-full rounded-xl border border-stone-200 bg-stone-100 p-2.5 text-xs font-mono font-bold text-stone-700'
+              }
             />
           </div>
           <div>
@@ -565,22 +584,29 @@ export function UserModal({
             <input
               type="email"
               required
-              placeholder="staff@pplusdesign.my"
+              placeholder="staff@pplus.my"
               value={userForm.email}
               onChange={(e) => setUserForm({ ...userForm, email: e.target.value })}
               className={inputCls}
             />
+            <p className="text-[10px] text-stone-400 mt-1">
+              Use a valid domain (e.g. @pplus.my), not .local
+            </p>
           </div>
           <div>
-            <label className="block text-xs font-bold text-stone-700 mb-1">Login Password</label>
+            <label className="block text-xs font-bold text-stone-700 mb-1">
+              Login Password {!editingStaffId && '*'}
+            </label>
             <input
               type="password"
               required={!editingStaffId}
-              placeholder="••••••••"
+              minLength={6}
+              placeholder={editingStaffId ? 'Leave blank to keep' : 'Min 6 characters'}
               value={userForm.password}
               onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
               className={inputCls}
             />
+            <p className="text-[10px] text-stone-400 mt-1">Min 6 characters for Cloud Auth</p>
           </div>
         </div>
 
@@ -963,6 +989,59 @@ export function PayslipModal({ selectedPayslipRow, payrollMonth, onClose, onDown
               className="px-4 py-2.5 rounded-xl border border-stone-300 text-stone-700 hover:bg-stone-100 text-xs font-bold transition"
             >
               Close
+            </button>
+          </div>
+        </div>
+      )}
+    </ModalShell>
+  );
+}
+
+export function RemoveUserModal({ userToDelete, onClose, onConfirm }) {
+  return (
+    <ModalShell
+      isOpen={Boolean(userToDelete)}
+      onClose={onClose}
+      title="Remove Staff Account"
+      subtitle="Permanent deletion from Studio Directory and Supabase Cloud Auth"
+      maxWidth="max-w-md"
+      headerTone="danger"
+      icon={Trash2}
+    >
+      {userToDelete && (
+        <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
+          <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1.5">
+            <div className="flex items-center gap-2 font-bold">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>
+                [{userToDelete.staffNo}] {userToDelete.name}
+              </span>
+            </div>
+            <p className="text-rose-800">
+              {userToDelete.designation} •{' '}
+              <span className="font-mono">{userToDelete.email}</span>
+            </p>
+            <p className="pt-1 text-rose-700 leading-relaxed">
+              This will permanently remove the staff profile, revoke their Supabase Auth login
+              access, and delete their linked work logs, leaves, ratings, and claims.
+            </p>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-stone-100">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => onConfirm(userToDelete)}
+              className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Remove User</span>
             </button>
           </div>
         </div>
