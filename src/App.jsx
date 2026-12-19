@@ -19,12 +19,17 @@ import {
   INITIAL_PROJECTS,
   INITIAL_RATINGS,
   INITIAL_STAFF,
+  MALAYSIA_PUBLIC_HOLIDAYS,
   MASTER_ADMIN_ACCOUNT,
   MASTER_ADMIN_DEFAULT_PASSWORD,
   MASTER_ADMIN_EMAIL,
+  RATING_CRITERIA,
+  RATING_MAX_STARS,
   STUDIO_SESSION_KEY,
   STUDIO_STORAGE_KEY,
   calculateAnnualLeaveEntitlement,
+  createDefaultCriteriaScores,
+  createDefaultExcludedCriteria,
   formatPeriodRange,
   getAvgRating,
   getCurrentMonthLabel,
@@ -132,6 +137,7 @@ export default function App() {
     sbStudio.isConfigured ? 'connected' : 'missing_env'
   );
   const [cloudSyncError, setCloudSyncError] = useState('');
+  const [lastSyncedAt, setLastSyncedAt] = useState('');
   const [isSyncingData, setIsSyncingData] = useState(false);
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -235,10 +241,8 @@ export default function App() {
       staffId: firstDesigner?.id || '',
       startDate: d,
       endDate: d,
-      creativity: 5,
-      timeline: 5,
-      accuracy: 5,
-      communication: 5,
+      criteriaScores: createDefaultCriteriaScores(8),
+      excludedCriteria: createDefaultExcludedCriteria(),
       remarks: ''
     };
   });
@@ -310,13 +314,31 @@ export default function App() {
       setCloudSyncError('');
 
       try {
+        const liveSession = await sbStudio.getSession();
+        if (!liveSession?.access_token) {
+          setCloudStatus('auth_required');
+          setCloudSyncError(
+            'No active Supabase Auth session. Sign out and sign in with a valid company email to sync across devices.'
+          );
+          if (showConfirmation) {
+            triggerToast(
+              'Local session only — sign out and sign in with a valid Supabase Auth account to sync.',
+              'info'
+            );
+          }
+          return null;
+        }
+
         const fetched = await sbStudio.fetchAllTables();
         const mappedLeaves = fetched.leaveRows.map(mapLeaveRowToUi);
         const mappedProjects = fetched.projectRows.map(mapProjectRowToUi);
         const mappedLogs = fetched.logRows.map(mapLogRowToUi);
         const mappedRatings = fetched.ratingRows.map(mapRatingRowToUi);
         const mappedClaims = fetched.claimRows.map(mapClaimRowToUi);
-        const mappedHolidays = fetched.holidayRows.map(mapHolidayRowToUi);
+        const mappedHolidays =
+          fetched.holidayRows.length > 0
+            ? fetched.holidayRows.map(mapHolidayRowToUi)
+            : MALAYSIA_PUBLIC_HOLIDAYS;
 
         const prevStaff = staffListRef.current || [];
         let mappedStaff = fetched.staffRows.map((row) => {
@@ -328,11 +350,12 @@ export default function App() {
           return mapStaffRowToUi(row, mappedLeaves, cachedMatch);
         });
 
-        // Guarantee Master Admin exists in Supabase staff_profiles for FK integrity
+        // Only Master Admin attempts auto-seeding if staff_profiles is missing PA001
         const hasMasterRow = mappedStaff.some(
           (s) => (s.email || '').toLowerCase() === MASTER_ADMIN_EMAIL
         );
-        if (!hasMasterRow) {
+        const sessionEmailLower = (liveSession.user?.email || '').toLowerCase();
+        if (!hasMasterRow && sessionEmailLower === MASTER_ADMIN_EMAIL) {
           try {
             const insertedMaster = await sbStudio.insertRow('staff_profiles', {
               staff_no: 'PA001',
@@ -363,6 +386,13 @@ export default function App() {
         setClaims(mappedClaims);
         setHolidays(mappedHolidays);
         setCloudStatus('connected');
+        setLastSyncedAt(
+          new Date().toLocaleTimeString('en-GB', {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit'
+          })
+        );
 
         if (mappedProjects.length > 0) {
           const first = mappedProjects[0];
@@ -444,14 +474,20 @@ export default function App() {
     };
   }, [authUser?.email, loadCloudData, triggerToast]);
 
-  // Restore active Supabase Auth session if present
+  // Restore active Supabase Auth session if present (works on fresh devices for all roles)
   useEffect(() => {
     if (!sbStudio.isConfigured) return undefined;
     let mounted = true;
-    sbStudio.getSession().then((session) => {
+    sbStudio.getSession().then(async (session) => {
       if (!mounted || !session?.user?.email) return;
       const emailLower = session.user.email.toLowerCase();
-      const matched = staffListRef.current.find(
+      let pool = staffListRef.current;
+      const synced = await loadCloudData(false);
+      if (synced?.mappedStaff?.length) {
+        pool = synced.mappedStaff;
+      }
+      if (!mounted) return;
+      const matched = pool.find(
         (s) => (s.email || '').toLowerCase() === emailLower && s.status === 'Active'
       );
       if (matched) {
@@ -467,7 +503,7 @@ export default function App() {
       mounted = false;
       unsub();
     };
-  }, []);
+  }, [loadCloudData]);
 
   // PWA Install Prompt Capture
   useEffect(() => {
@@ -528,18 +564,22 @@ export default function App() {
     try {
       let currentStaffPool = staffList;
       let authenticatedViaSupabaseAuth = false;
+      let supabaseAuthError = '';
 
       if (sbStudio.isConfigured && navigator.onLine) {
         try {
           await sbStudio.signInWithPassword(cleanEmail, loginPassword);
           authenticatedViaSupabaseAuth = true;
-        } catch {
+        } catch (authErr) {
           authenticatedViaSupabaseAuth = false;
+          supabaseAuthError = authErr.message || '';
         }
 
-        const synced = await loadCloudData(false);
-        if (synced?.mappedStaff?.length) {
-          currentStaffPool = synced.mappedStaff;
+        if (authenticatedViaSupabaseAuth) {
+          const synced = await loadCloudData(false);
+          if (synced?.mappedStaff?.length) {
+            currentStaffPool = synced.mappedStaff;
+          }
         }
       }
 
@@ -549,12 +589,14 @@ export default function App() {
 
       if (!matched) {
         setLoginError(
-          'Account not found. Please contact the Master Admin to create your account.'
+          supabaseAuthError ||
+            'Account not found. Please contact the Master Admin to create your account.'
         );
         return;
       }
 
       if (matched.status === 'Resigned') {
+        await sbStudio.signOut();
         setLoginError('This account has been marked as resigned and can no longer sign in.');
         return;
       }
@@ -566,7 +608,10 @@ export default function App() {
 
       if (!authenticatedViaSupabaseAuth) {
         if (!expectedLocalPassword || loginPassword !== expectedLocalPassword) {
-          setLoginError('Incorrect password. Please try again or contact Master Admin.');
+          setLoginError(
+            supabaseAuthError ||
+              'Incorrect password. Please try again or contact Master Admin.'
+          );
           return;
         }
       }
@@ -946,6 +991,13 @@ export default function App() {
       if (sbStudio.isConfigured && isOnline) {
         try {
           await sbStudio.updateRow('staff_profiles', editingStaffId, dbUpdatePayload);
+          if (!isMaster && userForm.password.trim()) {
+            try {
+              await sbStudio.signUpAuthUser(cleanEmail, userForm.password.trim());
+            } catch {
+              // User may already exist in Supabase Auth
+            }
+          }
         } catch (err) {
           triggerToast(`Updated locally (${err.message})`, 'info');
         }
@@ -1027,6 +1079,7 @@ export default function App() {
       }
     };
 
+    let authProvisionWarning = '';
     if (sbStudio.isConfigured && isOnline) {
       try {
         const dbRow = await sbStudio.insertRow('staff_profiles', {
@@ -1048,8 +1101,11 @@ export default function App() {
         if (dbRow) {
           newStaff = mapStaffRowToUi(dbRow, leaves, { password: assignedPassword });
         }
-        // Best-effort Supabase Auth registration so the staff member can sign in via Supabase Auth too
-        await sbStudio.signUpAuthUser(cleanEmail, assignedPassword).catch(() => null);
+        try {
+          await sbStudio.signUpAuthUser(cleanEmail, assignedPassword);
+        } catch (authErr) {
+          authProvisionWarning = authErr.message || 'Auth signup warning';
+        }
       } catch (err) {
         triggerToast(`Saved locally (${err.message})`, 'info');
       }
@@ -1064,9 +1120,16 @@ export default function App() {
       setRatingForm((prev) => ({ ...prev, staffId: newStaff.id }));
     }
     resetUserForm();
-    triggerToast(
-      `${newStaff.staffNo} — ${newStaff.name} added (AL Entitled: ${calculatedAL}d, MC: 15d).`
-    );
+    if (authProvisionWarning) {
+      triggerToast(
+        `${newStaff.staffNo} saved, but Auth login needs a valid email/6+ char password (${authProvisionWarning}).`,
+        'info'
+      );
+    } else {
+      triggerToast(
+        `${newStaff.staffNo} — ${newStaff.name} added & cloud auth confirmed (AL: ${calculatedAL}d, MC: 15d).`
+      );
+    }
   };
 
   const handleToggleStaffStatus = async (staffId) => {
@@ -1100,19 +1163,45 @@ export default function App() {
     e.preventDefault();
     if (!ratingForm.staffId) return;
 
+    const criteriaPayload = {};
+    let includedCount = 0;
+    RATING_CRITERIA.forEach((c) => {
+      if (ratingForm.excludedCriteria?.[c.key]) {
+        criteriaPayload[c.key] = null;
+      } else {
+        criteriaPayload[c.key] = Math.min(
+          RATING_MAX_STARS,
+          Math.max(1, Number(ratingForm.criteriaScores?.[c.key] || 1))
+        );
+        includedCount += 1;
+      }
+    });
+
+    if (includedCount === 0) {
+      triggerToast('Include at least one rating criterion before publishing.', 'info');
+      return;
+    }
+
     const periodLabel = formatPeriodRange(ratingForm.startDate, ratingForm.endDate);
     const ratedBy = authUser?.name || 'Chief Designer';
     const remarks = ratingForm.remarks || 'Consistent studio output and design execution.';
+
+    const legacyCreativity = criteriaPayload.innovationCreativity ?? 0;
+    const legacyTimeline = criteriaPayload.drawingCompletion ?? 0;
+    const legacyAccuracy = criteriaPayload.designExecution ?? 0;
+    const legacyCommunication = criteriaPayload.collaborationComms ?? 0;
 
     let newRating = {
       id: `rat-${Date.now()}`,
       staffId: ratingForm.staffId,
       periodLabel,
       ratedBy,
-      creativity: ratingForm.creativity,
-      timeline: ratingForm.timeline,
-      accuracy: ratingForm.accuracy,
-      communication: ratingForm.communication,
+      maxScore: RATING_MAX_STARS,
+      criteriaScores: criteriaPayload,
+      creativity: legacyCreativity,
+      timeline: legacyTimeline,
+      accuracy: legacyAccuracy,
+      communication: legacyCommunication,
       remarks
     };
 
@@ -1122,10 +1211,12 @@ export default function App() {
           staff_id: ratingForm.staffId,
           rated_by: ratedBy,
           period_label: periodLabel,
-          creativity: ratingForm.creativity,
-          timeline: ratingForm.timeline,
-          accuracy: ratingForm.accuracy,
-          communication: ratingForm.communication,
+          criteria_scores: criteriaPayload,
+          max_score: RATING_MAX_STARS,
+          creativity: legacyCreativity,
+          timeline: legacyTimeline,
+          accuracy: legacyAccuracy,
+          communication: legacyCommunication,
           remarks
         });
         if (dbRow) newRating = mapRatingRowToUi(dbRow);
@@ -1137,7 +1228,7 @@ export default function App() {
     setRatings([newRating, ...ratings]);
     setRatingForm({ ...ratingForm, remarks: '' });
     const targetName = staffList.find((s) => s.id === ratingForm.staffId)?.name;
-    triggerToast(`Periodic rating submitted for ${targetName}!`);
+    triggerToast(`10-star periodic rating published for ${targetName}!`);
   };
 
   const handleApplyLeave = async (e) => {
@@ -1546,6 +1637,7 @@ export default function App() {
           currentRole={currentRole}
           cloudStatus={cloudStatus}
           cloudSyncError={cloudSyncError}
+          lastSyncedAt={lastSyncedAt}
           isSyncingData={isSyncingData}
           isOnline={isOnline}
           onSyncNow={() => loadCloudData(true)}

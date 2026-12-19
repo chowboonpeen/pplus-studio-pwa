@@ -121,7 +121,7 @@ export function DashboardTab({
             />
             <StatCard
               label="My Average Rating"
-              value={`${designerAverageRating} / 5.0`}
+              value={`${designerAverageRating} / 10.0`}
               subtext="Evaluated by Chief Designer"
               icon={Star}
               tone="emerald"
@@ -313,7 +313,7 @@ export function DashboardTab({
                       <span className="text-xs font-bold text-stone-900">{r.periodLabel}</span>
                       <span className="inline-flex items-center gap-1 text-xs font-mono font-bold text-amber-900 bg-amber-100 border border-amber-200 px-2.5 py-0.5 rounded-lg tabular-nums">
                         <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-600" />
-                        {getAvgRating(r)} / 5.0
+                        {getAvgRating(r)} / 10.0
                       </span>
                     </div>
                     <p className="text-xs sm:text-sm text-stone-700 italic leading-relaxed">
@@ -354,8 +354,8 @@ export function DashboardTab({
             />
             <StatCard
               label={currentRole === 'lead' ? 'Team Avg Rating' : 'Est. Monthly Payroll'}
-              value={currentRole === 'lead' ? `${teamAvgRating} / 5.0` : formatRM(totalStudioPayroll)}
-              subtext={currentRole === 'lead' ? 'Across periodic reviews' : payrollMonth}
+              value={currentRole === 'lead' ? `${teamAvgRating} / 10.0` : formatRM(totalStudioPayroll)}
+              subtext={currentRole === 'lead' ? 'Across 10-star periodic reviews' : payrollMonth}
               icon={currentRole === 'lead' ? Star : Wallet}
               tone="emerald"
             />

@@ -17,6 +17,72 @@ export const DESIGN_STAGES = [
   'Material Sourcing'
 ];
 
+export const STAFF_DESIGNATIONS = [
+  'Managing Director',
+  'Operation Director',
+  'Sales Director',
+  'Chief Designer',
+  'HR & Admin',
+  'Interior Designer',
+  'Senior Interior Designer',
+  'Junior Interior Designer',
+  'Sales Designer',
+  'Intern Designer'
+];
+
+export const RATING_MAX_STARS = 10;
+
+export const RATING_CRITERIA = [
+  {
+    key: 'drawingCompletion',
+    label: 'Drawing & Proposal Completion Rate',
+    shortLabel: 'Drawing & Proposal'
+  },
+  {
+    key: 'innovationCreativity',
+    label: 'Innovation & Creativity',
+    shortLabel: 'Innovation & Creativity'
+  },
+  {
+    key: 'designExecution',
+    label: 'Design Execution Quality',
+    shortLabel: 'Design Execution'
+  },
+  {
+    key: 'criticalThinking',
+    label: 'Critical Thinking',
+    shortLabel: 'Critical Thinking'
+  },
+  {
+    key: 'collaborationComms',
+    label: 'Collaboration & Communication Efficiency',
+    shortLabel: 'Collaboration & Comms'
+  },
+  {
+    key: 'proposalApproval',
+    label: 'Design Proposal Approval Rate',
+    shortLabel: 'Proposal Approval'
+  },
+  {
+    key: 'materialResource',
+    label: 'Material & Resource Management',
+    shortLabel: 'Material & Resource'
+  },
+  {
+    key: 'clientSatisfaction',
+    label: 'Client Satisfaction Score',
+    shortLabel: 'Client Satisfaction'
+  }
+];
+
+export function createDefaultCriteriaScores(defaultScore = 8) {
+  return Object.fromEntries(RATING_CRITERIA.map((c) => [c.key, defaultScore]));
+}
+
+export function createDefaultExcludedCriteria() {
+  return Object.fromEntries(RATING_CRITERIA.map((c) => [c.key, false]));
+}
+
 export const MONTH_NAMES = [
   'January',
   'February',
@@ -74,7 +140,10 @@ export function getRoleDisplayMeta(appRole, isMasterAdmin = false) {
   return { badge: 'Designer', label: 'Interior Designer' };
 }
 
-// Default 12 days + 1 day per full year of service; if < 1 year, 1 day per completed month of service
+/**
+ * Annual Leave Policy:
+ * 12 days per year base entitlement + 1 additional day for every completed year of service.
+ */
 export function calculateAnnualLeaveEntitlement(dateJoinedStr, refDateStr = getTodayIso()) {
   if (!dateJoinedStr) return 12;
   const join = new Date(`${dateJoinedStr}T00:00:00`);
@@ -86,9 +155,6 @@ export function calculateAnnualLeaveEntitlement(dateJoinedStr, refDateStr = getT
   if (ref.getDate() < join.getDate()) totalMonths -= 1;
   totalMonths = Math.max(0, totalMonths);
 
-  if (totalMonths < 12) {
-    return Math.max(1, totalMonths);
-  }
   const fullYears = Math.floor(totalMonths / 12);
   return 12 + fullYears;
 }
@@ -100,8 +166,34 @@ export function formatRM(val) {
   })}`;
 }
 
+/**
+ * Compute average score out of 10.0 across all included (non-excluded) criteria.
+ */
 export function getAvgRating(r) {
-  return ((r.creativity + r.timeline + r.accuracy + r.communication) / 4).toFixed(1);
+  if (!r) return '0.0';
+  if (r.criteriaScores && typeof r.criteriaScores === 'object') {
+    const scores = RATING_CRITERIA.map((c) => r.criteriaScores[c.key]).filter(
+      (val) => typeof val === 'number' && !Number.isNaN(val) && val > 0
+    );
+    if (scores.length === 0) return '0.0';
+    const sum = scores.reduce((acc, v) => acc + v, 0);
+    return (sum / scores.length).toFixed(1);
+  }
+  const legacy = [r.creativity, r.timeline, r.accuracy, r.communication].filter(
+    (v) => typeof v === 'number' && !Number.isNaN(v)
+  );
+  if (legacy.length === 0) return '0.0';
+  return (legacy.reduce((a, b) => a + b, 0) / legacy.length).toFixed(1);
+}
+
+export function getIncludedCriteriaCount(r) {
+  if (!r?.criteriaScores || typeof r.criteriaScores !== 'object') return RATING_CRITERIA.length;
+  return RATING_CRITERIA.filter(
+    (c) =>
+      typeof r.criteriaScores[c.key] === 'number' &&
+      !Number.isNaN(r.criteriaScores[c.key]) &&
+      r.criteriaScores[c.key] > 0
+  ).length;
 }
 
 export function getUserInitials(name = '') {
@@ -128,6 +220,45 @@ export function formatPeriodRange(start, end) {
   };
   return `${fmt(start)} – ${fmt(end)}`;
 }
+
+// Official Malaysia Mandatory & National Public Holidays (2026 & 2027)
+export const MALAYSIA_PUBLIC_HOLIDAYS = [
+  { id: 'my-2026-01-01', date: '2026-01-01', title: 'New Year’s Day', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-02-01', date: '2026-02-01', title: 'Federal Territory Day (Mandatory)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-02-02', date: '2026-02-02', title: 'Federal Territory Day / Thaipusam Replacement', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-02-17', date: '2026-02-17', title: 'Chinese New Year (Day 1)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-02-18', date: '2026-02-18', title: 'Chinese New Year (Day 2)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-03-20', date: '2026-03-20', title: 'Hari Raya Aidilfitri (Day 1)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-03-21', date: '2026-03-21', title: 'Hari Raya Aidilfitri (Day 2)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-05-01', date: '2026-05-01', title: 'Labour Day / Workers’ Day (Mandatory)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-05-27', date: '2026-05-27', title: 'Hari Raya Haji (Aidiladha)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-05-31', date: '2026-05-31', title: 'Wesak Day', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-06-01', date: '2026-06-01', title: 'Yang di-Pertuan Agong’s Birthday (Mandatory)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-06-17', date: '2026-06-17', title: 'Awal Muharram (Maal Hijrah)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-08-31', date: '2026-08-31', title: 'National Day / Hari Kebangsaan (Mandatory)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-09-16', date: '2026-09-16', title: 'Malaysia Day / Hari Malaysia (Mandatory)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-09-21', date: '2026-09-21', title: 'Maulidur Rasul', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-11-08', date: '2026-11-08', title: 'Deepavali', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-11-09', date: '2026-11-09', title: 'Deepavali Replacement Holiday', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2026-12-25', date: '2026-12-25', title: 'Christmas Day', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-01-01', date: '2027-01-01', title: 'New Year’s Day', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-02-01', date: '2027-02-01', title: 'Federal Territory Day (Mandatory)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-02-06', date: '2027-02-06', title: 'Chinese New Year (Day 1)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-02-07', date: '2027-02-07', title: 'Chinese New Year (Day 2)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-02-08', date: '2027-02-08', title: 'Chinese New Year Replacement Holiday', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-03-10', date: '2027-03-10', title: 'Hari Raya Aidilfitri (Day 1)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-03-11', date: '2027-03-11', title: 'Hari Raya Aidilfitri (Day 2)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-05-01', date: '2027-05-01', title: 'Labour Day / Workers’ Day (Mandatory)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-05-17', date: '2027-05-17', title: 'Hari Raya Haji (Aidiladha)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-05-20', date: '2027-05-20', title: 'Wesak Day', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-06-06', date: '2027-06-06', title: 'Awal Muharram (Maal Hijrah)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-06-07', date: '2027-06-07', title: 'Yang di-Pertuan Agong’s Birthday (Mandatory)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-08-15', date: '2027-08-15', title: 'Maulidur Rasul', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-08-31', date: '2027-08-31', title: 'National Day / Hari Kebangsaan (Mandatory)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-09-16', date: '2027-09-16', title: 'Malaysia Day / Hari Malaysia (Mandatory)', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-10-28', date: '2027-10-28', title: 'Deepavali', type: 'Public Holiday', visibleToAll: true },
+  { id: 'my-2027-12-25', date: '2027-12-25', title: 'Christmas Day', type: 'Public Holiday', visibleToAll: true }
+];
 
 // Clean production initial state — Master Admin only, zero demo records
 export const MASTER_ADMIN_ACCOUNT = {
@@ -167,7 +298,7 @@ export const MASTER_ADMIN_ACCOUNT = {
 export const INITIAL_STAFF = [MASTER_ADMIN_ACCOUNT];
 export const INITIAL_PROJECTS = [];
 export const INITIAL_LOGS = [];
-export const INITIAL_HOLIDAYS = [];
+export const INITIAL_HOLIDAYS = MALAYSIA_PUBLIC_HOLIDAYS;
 export const INITIAL_RATINGS = [];
 export const INITIAL_LEAVES = [];
 export const INITIAL_CLAIMS = [];

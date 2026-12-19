@@ -3,6 +3,8 @@ import {
   DESIGN_STAGES,
   MASTER_ADMIN_DEFAULT_PASSWORD,
   MASTER_ADMIN_EMAIL,
+  RATING_CRITERIA,
+  RATING_MAX_STARS,
   calculateAnnualLeaveEntitlement,
   getTodayIso,
   getUserInitials,
@@ -184,15 +186,45 @@ export function mapLogRowToUi(row) {
 }
 
 export function mapRatingRowToUi(row) {
+  const hasJsonScores =
+    row.criteria_scores &&
+    typeof row.criteria_scores === 'object' &&
+    Object.keys(row.criteria_scores).length > 0;
+
+  let criteriaScores = {};
+  if (hasJsonScores) {
+    RATING_CRITERIA.forEach((c) => {
+      const raw = row.criteria_scores[c.key];
+      criteriaScores[c.key] =
+        raw === null || raw === undefined || raw === ''
+          ? null
+          : Number(raw);
+    });
+  } else {
+    // Legacy 4-criterion fallback mapped onto the 10-star model
+    criteriaScores = {
+      drawingCompletion: Number(row.timeline ?? 8),
+      innovationCreativity: Number(row.creativity ?? 8),
+      designExecution: Number(row.accuracy ?? 8),
+      criticalThinking: Number(row.accuracy ?? 8),
+      collaborationComms: Number(row.communication ?? 8),
+      proposalApproval: null,
+      materialResource: null,
+      clientSatisfaction: null
+    };
+  }
+
   return {
     id: row.id,
     staffId: row.staff_id,
     ratedBy: row.rated_by || 'Chief Designer',
     periodLabel: row.period_label || '',
-    creativity: Number(row.creativity ?? 5),
-    timeline: Number(row.timeline ?? 5),
-    accuracy: Number(row.accuracy ?? 5),
-    communication: Number(row.communication ?? 5),
+    maxScore: Number(row.max_score || RATING_MAX_STARS),
+    criteriaScores,
+    creativity: Number(row.creativity ?? 0),
+    timeline: Number(row.timeline ?? 0),
+    accuracy: Number(row.accuracy ?? 0),
+    communication: Number(row.communication ?? 0),
     remarks: row.remarks || ''
   };
 }

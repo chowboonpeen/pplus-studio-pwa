@@ -13,6 +13,7 @@ import {
 import {
   COMPANY_FULL_NAME,
   DESIGN_STAGES,
+  STAFF_DESIGNATIONS,
   calculateAnnualLeaveEntitlement,
   formatRM
 } from '../../constants/studioData';
@@ -440,9 +441,14 @@ export function UserModal({
           </div>
         </div>
 
-        <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 flex items-center justify-between text-xs">
-          <span className="text-stone-700 font-semibold">Auto Annual Leave Entitlement:</span>
-          <span className="font-mono font-extrabold text-amber-900 tabular-nums">
+        <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 flex items-center justify-between text-xs gap-2">
+          <div>
+            <span className="text-stone-800 font-bold block">Auto Annual Leave Entitlement</span>
+            <span className="text-[10px] text-stone-500">
+              12 days/year + 1 day per completed year of service
+            </span>
+          </div>
+          <span className="font-mono font-extrabold text-amber-900 tabular-nums shrink-0">
             {calculateAnnualLeaveEntitlement(userForm.dateJoined)} Days / Year
           </span>
         </div>
@@ -531,18 +537,11 @@ export function UserModal({
               onChange={(e) => setUserForm({ ...userForm, designation: e.target.value })}
               className={`${inputCls} font-semibold`}
             >
-              <option>Managing Director</option>
-              <option>Operation Director</option>
-              <option>Sales Director</option>
-              <option>Chief Designer</option>
-              <option>Principal / Chief Designer</option>
-              <option>HR &amp; Admin</option>
-              <option>Interior Designer</option>
-              <option>Senior Interior Designer</option>
-              <option>3D Visualizer &amp; Designer</option>
-              <option>Junior Interior Designer</option>
-              <option>Sales Designer</option>
-              <option>Intern Designer</option>
+              {STAFF_DESIGNATIONS.map((roleOpt) => (
+                <option key={roleOpt} value={roleOpt}>
+                  {roleOpt}
+                </option>
+              ))}
             </select>
           </div>
           <div>

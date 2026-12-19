@@ -22,6 +22,7 @@ export function Header({
   currentRole,
   cloudStatus,
   cloudSyncError,
+  lastSyncedAt,
   isSyncingData,
   isOnline,
   onSyncNow,
@@ -94,6 +95,19 @@ export function Header({
               <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
               {!mobilePreview && <span className="hidden sm:inline">Local Preview</span>}
             </span>
+          ) : cloudStatus === 'auth_required' ? (
+            <button
+              type="button"
+              onClick={onSyncNow}
+              title={
+                cloudSyncError ||
+                'Signed in locally without a Supabase Auth session — sign out and sign in with a valid Supabase Auth email to enable cloud sync'
+              }
+              className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-800 px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 hover:bg-amber-100 transition"
+            >
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+              {!mobilePreview && <span className="hidden sm:inline">Auth Sync Needed</span>}
+            </button>
           ) : cloudStatus === 'error' ? (
             <button
               type="button"
@@ -109,7 +123,11 @@ export function Header({
               type="button"
               onClick={onSyncNow}
               disabled={isSyncingData}
-              title="Refresh data from Supabase Cloud"
+              title={
+                lastSyncedAt
+                  ? `Supabase Cloud Synced (${roleMeta.badge}) • Last sync ${lastSyncedAt}`
+                  : 'Refresh data from Supabase Cloud'
+              }
               className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100/80 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200/90 transition"
             >
               <span

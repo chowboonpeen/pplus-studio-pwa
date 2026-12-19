@@ -1,5 +1,10 @@
 import { Camera, FileText, Filter, PenTool, Star } from 'lucide-react';
-import { DESIGN_STAGES, getAvgRating } from '../../constants/studioData';
+import {
+  DESIGN_STAGES,
+  RATING_CRITERIA,
+  getAvgRating,
+  getIncludedCriteriaCount
+} from '../../constants/studioData';
 
 const inputCls =
   'w-full p-2.5 rounded-xl bg-stone-50 border border-stone-300 text-xs sm:text-sm font-medium text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-900 focus:bg-white transition';
@@ -265,6 +270,7 @@ export function WorkReportTab({
                 {visibleRatings.map((r) => {
                     const emp = staffList.find((s) => s.id === r.staffId);
                     const avg = getAvgRating(r);
+                    const includedCount = getIncludedCriteriaCount(r);
                     return (
                       <div
                         key={r.id}
@@ -272,41 +278,55 @@ export function WorkReportTab({
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="min-w-0">
-                            <span className="font-bold text-sm text-stone-900">{emp?.name}</span>
+                            <span className="font-bold text-sm text-stone-900">
+                              {emp?.name || 'Designer'}
+                            </span>
                             <span className="text-[11px] text-stone-500 ml-2">
                               • {r.periodLabel}
+                            </span>
+                            <span className="text-[10px] text-stone-400 ml-1.5">
+                              ({includedCount}/{RATING_CRITERIA.length})
                             </span>
                           </div>
                           <div className="flex items-center gap-1 bg-amber-50 border border-amber-200 text-amber-900 px-2.5 py-1 rounded-lg text-xs font-mono font-bold shrink-0 tabular-nums">
                             <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-600" />
-                            {avg} / 5.0
+                            {avg} / 10.0
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2 text-[11px]">
-                          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-stone-200/80 flex justify-between">
-                            <span className="text-stone-500">Creativity</span>
-                            <strong className="font-mono text-stone-900">{r.creativity}/5</strong>
-                          </div>
-                          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-stone-200/80 flex justify-between">
-                            <span className="text-stone-500">Timeline</span>
-                            <strong className="font-mono text-stone-900">{r.timeline}/5</strong>
-                          </div>
-                          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-stone-200/80 flex justify-between">
-                            <span className="text-stone-500">CAD Accuracy</span>
-                            <strong className="font-mono text-stone-900">{r.accuracy}/5</strong>
-                          </div>
-                          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-stone-200/80 flex justify-between">
-                            <span className="text-stone-500">Comms</span>
-                            <strong className="font-mono text-stone-900">
-                              {r.communication}/5
-                            </strong>
-                          </div>
+                        <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                          {RATING_CRITERIA.map((crit) => {
+                            const score = r.criteriaScores?.[crit.key];
+                            const isNA = score === null || score === undefined;
+                            return (
+                              <div
+                                key={crit.key}
+                                className={`px-2.5 py-1.5 rounded-lg border flex justify-between gap-1 ${
+                                  isNA
+                                    ? 'bg-stone-100/70 border-stone-200/60 text-stone-400'
+                                    : 'bg-white border-stone-200/80 text-stone-500'
+                                }`}
+                              >
+                                <span className="truncate">{crit.shortLabel}</span>
+                                {isNA ? (
+                                  <span className="font-mono text-[10px] font-bold text-stone-400 shrink-0">
+                                    N/A
+                                  </span>
+                                ) : (
+                                  <strong className="font-mono text-stone-900 shrink-0">
+                                    {score}/10
+                                  </strong>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
 
-                        <p className="text-xs text-stone-600 italic leading-relaxed">
-                          “{r.remarks}”
-                        </p>
+                        {r.remarks && (
+                          <p className="text-xs text-stone-600 italic leading-relaxed">
+                            “{r.remarks}”
+                          </p>
+                        )}
                       </div>
                     );
                   })}
