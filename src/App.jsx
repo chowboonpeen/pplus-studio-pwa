@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Award,
   CalendarDays,
   CheckCircle2,
   LayoutDashboard,
@@ -31,7 +30,6 @@ import {
   createDefaultCriteriaScores,
   createDefaultExcludedCriteria,
   formatPeriodRange,
-  getAvgRating,
   getCurrentMonthLabel,
   getTodayIso,
   resolveAppRoleFromDesignation
@@ -428,27 +426,27 @@ export default function App() {
 
         if (mappedProjects.length > 0) {
           const first = mappedProjects[0];
-          setLogForm((prev) =>
-            prev.project
-              ? prev
-              : {
-                  ...prev,
-                  project: first.name,
-                  stageProgressMap: Object.fromEntries(
-                    DESIGN_STAGES.map((st) => [st, first.stages?.[st]?.progress ?? 0])
-                  )
-                }
-          );
+          setLogForm((prev) => {
+            const exists = mappedProjects.some((p) => p.name === prev.project);
+            if (exists) return prev;
+            return {
+              ...prev,
+              project: first.name,
+              stageProgressMap: Object.fromEntries(
+                DESIGN_STAGES.map((st) => [st, first.stages?.[st]?.progress ?? 0])
+              )
+            };
+          });
         }
 
-        const firstDesigner = mappedStaff.find(
+        const activeDesigners = mappedStaff.filter(
           (s) => s.role === 'Interior Designer' && s.status === 'Active'
         );
-        if (firstDesigner) {
-          setRatingForm((prev) =>
-            prev.staffId ? prev : { ...prev, staffId: firstDesigner.id }
-          );
-        }
+        setRatingForm((prev) => {
+          const stillValid = activeDesigners.some((s) => s.id === prev.staffId);
+          if (stillValid) return prev;
+          return { ...prev, staffId: activeDesigners[0]?.id || '' };
+        });
 
         setAuthUser((prev) => {
           if (!prev?.email) return prev;
@@ -1235,7 +1233,14 @@ export default function App() {
       }
     }
 
-    setStaffList((prev) => prev.filter((s) => s.id !== member.id));
+    const remainingStaff = staffList.filter((s) => s.id !== member.id);
+    setStaffList(remainingStaff);
+    if (ratingForm.staffId === member.id) {
+      const nextDesigner = remainingStaff.find(
+        (s) => s.role === 'Interior Designer' && s.status === 'Active'
+      );
+      setRatingForm((prev) => ({ ...prev, staffId: nextDesigner?.id || '' }));
+    }
     setLogs((prev) => prev.filter((l) => l.staffId !== member.id));
     setRatings((prev) => prev.filter((r) => r.staffId !== member.id));
     setLeaves((prev) => prev.filter((lv) => lv.staffId !== member.id));
@@ -1266,9 +1271,16 @@ export default function App() {
     }
     const nextStatus = target.status === 'Active' ? 'Resigned' : 'Active';
 
-    setStaffList((prev) =>
-      prev.map((s) => (s.id === staffId ? { ...s, status: nextStatus } : s))
+    const nextStaffList = staffList.map((s) =>
+      s.id === staffId ? { ...s, status: nextStatus } : s
     );
+    setStaffList(nextStaffList);
+    if (nextStatus !== 'Active' && ratingForm.staffId === staffId) {
+      const nextDesigner = nextStaffList.find(
+        (s) => s.role === 'Interior Designer' && s.status === 'Active'
+      );
+      setRatingForm((prev) => ({ ...prev, staffId: nextDesigner?.id || '' }));
+    }
 
     if (sbStudio.isConfigured && isOnline) {
       try {
@@ -1287,7 +1299,17 @@ export default function App() {
 
   const handleSubmitRating = async (e) => {
     e.preventDefault();
-    if (!ratingForm.staffId) return;
+
+    const activeDesigners = staffList.filter(
+      (s) => s.role === 'Interior Designer' && s.status === 'Active'
+    );
+    const targetDesigner =
+      activeDesigners.find((s) => s.id === ratingForm.staffId) || activeDesigners[0];
+
+    if (!targetDesigner) {
+      triggerToast('No active designer available to rate.', 'info');
+      return;
+    }
 
     const criteriaPayload = {};
     let includedCount = 0;
@@ -1309,7 +1331,7 @@ export default function App() {
     }
 
     const periodLabel = formatPeriodRange(ratingForm.startDate, ratingForm.endDate);
-    const ratedBy = authUser?.name || 'Chief Designer';
+    const ratedBy = currentStaffProfile?.name || authUser?.name || 'Chief Designer';
     const remarks = ratingForm.remarks || 'Consistent studio output and design execution.';
 
     const legacyCreativity = criteriaPayload.innovationCreativity ?? 0;
@@ -1319,7 +1341,7 @@ export default function App() {
 
     let newRating = {
       id: `rat-${Date.now()}`,
-      staffId: ratingForm.staffId,
+      staffId: targetDesigner.id,
       periodLabel,
       ratedBy,
       maxScore: RATING_MAX_STARS,
@@ -1334,7 +1356,7 @@ export default function App() {
     if (sbStudio.isConfigured && isOnline) {
       try {
         const dbRow = await sbStudio.insertRow('periodic_ratings', {
-          staff_id: ratingForm.staffId,
+          staff_id: targetDesigner.id,
           rated_by: ratedBy,
           period_label: periodLabel,
           criteria_scores: criteriaPayload,
@@ -1347,14 +1369,14 @@ export default function App() {
         });
         if (dbRow) newRating = mapRatingRowToUi(dbRow);
       } catch (err) {
-        triggerToast(`Saved locally (${err.message})`, 'info');
+        triggerToast(`Failed to sync rating to Supabase: ${err.message}`, 'info');
+        return;
       }
     }
 
     setRatings([newRating, ...ratings]);
-    setRatingForm({ ...ratingForm, remarks: '' });
-    const targetName = staffList.find((s) => s.id === ratingForm.staffId)?.name;
-    triggerToast(`10-star periodic rating published for ${targetName}!`);
+    setRatingForm((prev) => ({ ...prev, staffId: targetDesigner.id, remarks: '' }));
+    triggerToast(`10-star periodic rating published for ${targetDesigner.name}!`);
   };
 
   const handleApplyLeave = async (e) => {
@@ -1613,13 +1635,6 @@ export default function App() {
     [projects, currentStaffProfile?.id]
   );
 
-  const designerAverageRating = useMemo(() => {
-    const myRatings = ratings.filter((r) => r.staffId === currentStaffProfile?.id);
-    if (myRatings.length === 0) return '0.0';
-    const sum = myRatings.reduce((acc, r) => acc + Number(getAvgRating(r)), 0);
-    return (sum / myRatings.length).toFixed(1);
-  }, [ratings, currentStaffProfile?.id]);
-
   // Role-based Navigation Items
   const navItems = useMemo(() => {
     const pendingLeaves = leaves.filter((l) => l.status === 'Pending').length;
@@ -1629,7 +1644,6 @@ export default function App() {
       return [
         { id: 'dashboard', label: 'Studio Overview', icon: LayoutDashboard },
         { id: 'work', label: 'Daily Work Report', icon: PenTool },
-        { id: 'ratings', label: 'My Performance Rating', icon: Award },
         { id: 'leaves', label: 'Leave System', icon: CalendarDays },
         { id: 'claims', label: 'Expense Claims', icon: Receipt },
         { id: 'payroll', label: 'My Payslips', icon: Wallet }
@@ -1793,7 +1807,6 @@ export default function App() {
               claims={claims}
               payrollMonth={payrollMonth}
               totalStudioPayroll={totalStudioPayroll}
-              designerAverageRating={designerAverageRating}
               expandedProjects={expandedProjects}
               onToggleProjectExpand={toggleProjectExpand}
               getProjectMetrics={getProjectMetrics}
@@ -1819,7 +1832,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'ratings' && (
+          {activeTab === 'ratings' && currentRole === 'lead' && (
             <RatingsTab
               authUser={currentStaffProfile}
               currentRole={currentRole}

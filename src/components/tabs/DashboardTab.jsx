@@ -28,7 +28,6 @@ export function DashboardTab({
   claims,
   payrollMonth,
   totalStudioPayroll,
-  designerAverageRating,
   expandedProjects,
   onToggleProjectExpand,
   getProjectMetrics,
@@ -46,7 +45,9 @@ export function DashboardTab({
           ratings.reduce((acc, r) => acc + Number(getAvgRating(r)), 0) / ratings.length
         ).toFixed(1)
       : '0.0';
-  const myRatings = ratings.filter((r) => r.staffId === authUser?.id);
+  const myLoggedHours = logs
+    .filter((l) => l.staffId === authUser?.id)
+    .reduce((sum, l) => sum + (Number(l.hours) || 0), 0);
   const alEntitled = currentStaffProfile?.leaveBalance?.AL?.entitled ?? 12;
   const alTaken = currentStaffProfile?.leaveBalance?.AL?.taken ?? 0;
   const dobShort = currentStaffProfile?.dob ? currentStaffProfile.dob.slice(5) : 'N/A';
@@ -69,7 +70,7 @@ export function DashboardTab({
           </h1>
           <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
             {currentRole === 'staff'
-              ? 'Track assigned interior design stages, logged hours, ratings, and leave balances.'
+              ? 'Track assigned interior design stages, logged hours, and leave balances.'
               : 'Real-time overview of active studio projects, design stages, team hours, and approvals.'}
           </p>
         </div>
@@ -120,10 +121,10 @@ export function DashboardTab({
               tone="amber"
             />
             <StatCard
-              label="My Average Rating"
-              value={`${designerAverageRating} / 10.0`}
-              subtext="Evaluated by Chief Designer"
-              icon={Star}
+              label="My Logged Hours"
+              value={`${myLoggedHours.toFixed(1)} hrs`}
+              subtext="Across submitted daily work reports"
+              icon={Clock4}
               tone="emerald"
             />
             <StatCard
@@ -281,48 +282,6 @@ export function DashboardTab({
               })}
             </div>
             )}
-          </div>
-
-          {/* Latest Periodic Feedback Snapshot */}
-          <div className="bg-white rounded-2xl border border-stone-200/90 shadow-xs overflow-hidden">
-            <div className="px-5 py-4 border-b border-stone-100 flex items-center justify-between gap-2 bg-stone-50/50">
-              <h3 className="font-bold text-stone-900 text-base tracking-tight">
-                Latest Periodic Performance Feedback
-              </h3>
-              <button
-                type="button"
-                onClick={() => onSelectTab('ratings')}
-                className="text-xs font-bold text-stone-800 hover:text-amber-700 bg-white hover:bg-stone-100 px-3 py-1.5 rounded-lg border border-stone-200 transition inline-flex items-center gap-1"
-              >
-                <span>View All</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <div className="p-5">
-              {myRatings.length === 0 ? (
-                <p className="text-xs text-stone-500 text-center py-4">
-                  No periodic performance reviews recorded yet.
-                </p>
-              ) : (
-                myRatings.slice(0, 1).map((r) => (
-                  <div
-                    key={r.id}
-                    className="p-4 rounded-xl bg-amber-50/60 border border-amber-200/80 space-y-2"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-stone-900">{r.periodLabel}</span>
-                      <span className="inline-flex items-center gap-1 text-xs font-mono font-bold text-amber-900 bg-amber-100 border border-amber-200 px-2.5 py-0.5 rounded-lg tabular-nums">
-                        <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-600" />
-                        {getAvgRating(r)} / 10.0
-                      </span>
-                    </div>
-                    <p className="text-xs sm:text-sm text-stone-700 italic leading-relaxed">
-                      “{r.remarks}”
-                    </p>
-                  </div>
-                ))
-              )}
-            </div>
           </div>
         </>
       )}

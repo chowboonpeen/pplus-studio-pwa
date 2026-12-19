@@ -23,6 +23,9 @@ export function RatingsTab({
   const activeDesigners = staffList.filter(
     (s) => s.role === 'Interior Designer' && s.status === 'Active'
   );
+  const selectedStaffId = activeDesigners.some((s) => s.id === ratingForm.staffId)
+    ? ratingForm.staffId
+    : activeDesigners[0]?.id || '';
   const visibleRatings = ratings.filter((r) =>
     currentRole === 'staff'
       ? r.staffId === authUser?.id
@@ -115,7 +118,7 @@ export function RatingsTab({
                   Select Designer
                 </label>
                 <select
-                  value={ratingForm.staffId}
+                  value={selectedStaffId}
                   disabled={activeDesigners.length === 0}
                   onChange={(e) => {
                     setRatingForm({ ...ratingForm, staffId: e.target.value });
