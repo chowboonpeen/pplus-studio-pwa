@@ -13,17 +13,17 @@ export default defineConfig({
         name: 'Pplus Design Atelier Studio',
         short_name: 'Pplus Studio',
         description: 'Interior Design Workflow, Leave, Claims & Payroll PWA',
-        theme_color: '#0a0a0a',
-        background_color: '#0a0a0a',
+        theme_color: '#111315',
+        background_color: '#111315',
         display: 'standalone',
         icons: [
           {
-            src: '/logo-192.png',
+            src: '/logo-192.png.png',
             sizes: '192x192',
             type: 'image/png'
           },
           {
-            src: '/logo-512.png',
+            src: '/logo-512.png.png',
             sizes: '512x512',
             type: 'image/png'
           }
