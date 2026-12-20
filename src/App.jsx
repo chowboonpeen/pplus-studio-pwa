@@ -3,11 +3,13 @@ import {
   CalendarDays,
   CheckCircle2,
   LayoutDashboard,
+  MessageCircle,
   PenTool,
   Receipt,
   Star,
   Users,
-  Wallet
+  Wallet,
+  X
 } from 'lucide-react';
 import {
   DESIGN_STAGES,
@@ -45,6 +47,11 @@ import {
   mapStaffRowToUi,
   sbStudio
 } from './lib/supabase';
+import {
+  buildLeaveWhatsAppMessage,
+  getLeaveWhatsAppTargets,
+  openWhatsAppNotice
+} from './lib/whatsapp';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { Header } from './components/layout/Header';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
@@ -314,9 +321,13 @@ export default function App() {
     staffListRef.current = staffList;
   }, [staffList]);
 
-  const triggerToast = useCallback((message, type = 'success') => {
-    setToast({ message, type });
-    setTimeout(() => setToast(null), 3500);
+  const toastTimerRef = useRef(null);
+  const triggerToast = useCallback((message, type = 'success', action = null) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToast({ message, type, action });
+    toastTimerRef.current = setTimeout(() => setToast(null), action ? 8000 : 3500);
   }, []);
 
   // Persist domain data locally whenever it updates
@@ -1745,6 +1756,59 @@ export default function App() {
     triggerToast(`10-star periodic rating published for ${targetDesigner.name}!`);
   };
 
+  const handleSendLeaveWhatsApp = (leave, eventType = 'applied') => {
+    const applicant = staffList.find((s) => s.id === leave.staffId) || currentStaffProfile;
+    const message = buildLeaveWhatsAppMessage({
+      eventType,
+      leave,
+      applicant,
+      approver: currentStaffProfile
+    });
+    const targets = getLeaveWhatsAppTargets({
+      eventType,
+      applicant,
+      staffList
+    });
+    openWhatsAppNotice(targets.primaryPhone, message);
+  };
+
+  const dispatchLeaveWhatsAppNotification = async (leave, eventType, fallbackToastMessage) => {
+    const applicant = staffList.find((s) => s.id === leave.staffId) || currentStaffProfile;
+    const message = buildLeaveWhatsAppMessage({
+      eventType,
+      leave,
+      applicant,
+      approver: currentStaffProfile
+    });
+    const targets = getLeaveWhatsAppTargets({
+      eventType,
+      applicant,
+      staffList
+    });
+
+    if (sbStudio.isConfigured && isOnline) {
+      const result = await sbStudio.sendWhatsAppNotification({
+        eventType: `leave_${eventType}`,
+        message,
+        phones: targets.allPhones
+      });
+      if (result?.delivered) {
+        triggerToast(
+          `${fallbackToastMessage} WhatsApp alert sent automatically.`,
+          eventType === 'rejected' ? 'info' : 'success'
+        );
+        return;
+      }
+    }
+
+    const buttonLabel =
+      eventType === 'applied' ? 'WhatsApp HR/Admin' : `WhatsApp ${applicant?.name?.split(' ')[0] || 'Staff'}`;
+    triggerToast(fallbackToastMessage, eventType === 'rejected' ? 'info' : 'success', {
+      label: buttonLabel,
+      onClick: () => openWhatsAppNotice(targets.primaryPhone, message)
+    });
+  };
+
   const handleApplyLeave = async (e) => {
     e.preventDefault();
     if (leaveForm.type === 'MC' && !leaveForm.attachment) {
@@ -1807,7 +1871,11 @@ export default function App() {
     setLeaves([newLeave, ...leaves]);
     setShowLeaveModal(false);
     setLeaveForm({ ...leaveForm, reason: '', attachment: '' });
-    triggerToast('Leave application submitted for approval.');
+    await dispatchLeaveWhatsAppNotification(
+      newLeave,
+      'applied',
+      'Leave application submitted for approval.'
+    );
   };
 
   const handleLeaveDecision = async (leaveId, decision) => {
@@ -1846,9 +1914,10 @@ export default function App() {
       }
     }
 
-    triggerToast(
-      `Leave request ${decision.toLowerCase()}.`,
-      decision === 'Approved' ? 'success' : 'info'
+    await dispatchLeaveWhatsAppNotification(
+      { ...targetLeave, status: decision },
+      decision.toLowerCase(),
+      `Leave request ${decision.toLowerCase()}.`
     );
   };
 
@@ -2235,6 +2304,7 @@ export default function App() {
               onToggleHolidayVisibility={toggleHolidayVisibility}
               onOpenLeaveModal={() => setShowLeaveModal(true)}
               onLeaveDecision={handleLeaveDecision}
+              onSendLeaveWhatsApp={handleSendLeaveWhatsApp}
             />
           )}
 
@@ -2312,13 +2382,34 @@ export default function App() {
     >
       {/* Toast Notification (Pplus Architectural Theme) */}
       {toast && (
-        <div className="fixed bottom-24 lg:bottom-5 right-4 left-4 sm:left-auto sm:right-5 z-50 bg-[#111315] text-white px-4 py-3 rounded-xl shadow-2xl border border-stone-800 flex items-center gap-2.5 text-xs sm:text-sm font-medium animate-modal-in">
+        <div className="fixed bottom-24 lg:bottom-5 right-4 left-4 sm:left-auto sm:right-5 z-50 bg-[#111315] text-white px-4 py-3 rounded-xl shadow-2xl border border-stone-800 flex items-center gap-3 text-xs sm:text-sm font-medium animate-modal-in">
           <CheckCircle2
             className={`w-4 h-4 shrink-0 ${
               toast.type === 'info' ? 'text-amber-400' : 'text-emerald-400'
             }`}
           />
-          <span>{toast.message}</span>
+          <span className="flex-1">{toast.message}</span>
+          {toast.action && (
+            <button
+              type="button"
+              onClick={() => {
+                toast.action.onClick();
+                setToast(null);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0 transition"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>{toast.action.label}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+            className="text-zinc-400 hover:text-white p-0.5 transition shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 

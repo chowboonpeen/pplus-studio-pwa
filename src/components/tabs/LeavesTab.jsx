@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileText,
+  MessageCircle,
   Plus,
   Stethoscope
 } from 'lucide-react';
@@ -25,7 +26,8 @@ export function LeavesTab({
   onOpenHolidayModal,
   onToggleHolidayVisibility,
   onOpenLeaveModal,
-  onLeaveDecision
+  onLeaveDecision,
+  onSendLeaveWhatsApp
 }) {
   const alEntitled = currentStaffProfile?.leaveBalance?.AL?.entitled ?? 12;
   const alTaken = currentStaffProfile?.leaveBalance?.AL?.taken ?? 0;
@@ -325,6 +327,10 @@ export function LeavesTab({
                 : 'Approved leaves automatically deduct balances & sync Unpaid Leave to Payroll.'}
             </p>
           </div>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
+            <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+            <span>WhatsApp Alerts Ready</span>
+          </span>
         </div>
 
         <div className="overflow-x-auto">
@@ -336,16 +342,14 @@ export function LeavesTab({
                 <th className="py-3.5 px-4">Dates &amp; Duration</th>
                 <th className="py-3.5 px-4">Reason / Attachment</th>
                 <th className="py-3.5 px-4">Status</th>
-                {(currentRole === 'lead' || currentRole === 'director') && (
-                  <th className="py-3.5 px-4 text-right">Approval Action</th>
-                )}
+                <th className="py-3.5 px-4 text-right">Actions &amp; WhatsApp</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100 text-xs">
               {visibleLeaves.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={currentRole === 'lead' || currentRole === 'director' ? 6 : 5}
+                    colSpan={6}
                     className="py-10 text-center text-xs font-semibold text-stone-500"
                   >
                     No leave applications submitted yet.
@@ -353,65 +357,82 @@ export function LeavesTab({
                 </tr>
               ) : (
                 visibleLeaves.map((lv) => {
-                const emp = staffList.find((s) => s.id === lv.staffId);
-                return (
-                  <tr key={lv.id} className="hover:bg-stone-50/80 transition">
-                    <td className="py-3.5 px-4 font-bold text-stone-900 whitespace-nowrap">
-                      {emp?.name}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span className="px-2.5 py-1 rounded-lg bg-stone-100 border border-stone-200/80 text-stone-800 font-semibold whitespace-nowrap">
-                        {lv.typeName}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-stone-700 whitespace-nowrap">
-                      <div className="font-mono font-semibold text-stone-900">
-                        {lv.startDate} → {lv.endDate}
-                      </div>
-                      <div className="text-[11px] text-stone-400">
-                        {lv.days} Working Day(s)
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-stone-600 max-w-xs">
-                      <p className="truncate">{lv.reason}</p>
-                      {lv.attachment && (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-amber-700 font-semibold mt-0.5">
-                          <FileText className="w-3 h-3" /> {lv.attachment}
+                  const emp = staffList.find((s) => s.id === lv.staffId);
+                  const canApprove = currentRole === 'lead' || currentRole === 'director';
+                  const waEventType =
+                    lv.status === 'Approved'
+                      ? 'approved'
+                      : lv.status === 'Rejected'
+                      ? 'rejected'
+                      : 'applied';
+                  const waLabel =
+                    waEventType === 'applied' && lv.staffId === authUser?.id
+                      ? 'WhatsApp HR'
+                      : 'WhatsApp';
+                  return (
+                    <tr key={lv.id} className="hover:bg-stone-50/80 transition">
+                      <td className="py-3.5 px-4 font-bold text-stone-900 whitespace-nowrap">
+                        {emp?.name}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span className="px-2.5 py-1 rounded-lg bg-stone-100 border border-stone-200/80 text-stone-800 font-semibold whitespace-nowrap">
+                          {lv.typeName}
                         </span>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <StatusPill status={lv.status} />
-                    </td>
-                    {(currentRole === 'lead' || currentRole === 'director') && (
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        {lv.status === 'Pending' ? (
-                          <div className="inline-flex gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => onLeaveDecision(lv.id, 'Approved')}
-                              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-2xs transition"
-                            >
-                              Approve
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onLeaveDecision(lv.id, 'Rejected')}
-                              className="px-3 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold transition"
-                            >
-                              Reject
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] font-medium text-stone-400">
-                            Processed
+                      </td>
+                      <td className="py-3.5 px-4 text-stone-700 whitespace-nowrap">
+                        <div className="font-mono font-semibold text-stone-900">
+                          {lv.startDate} → {lv.endDate}
+                        </div>
+                        <div className="text-[11px] text-stone-400">
+                          {lv.days} Working Day(s)
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 text-stone-600 max-w-xs">
+                        <p className="truncate">{lv.reason}</p>
+                        {lv.attachment && (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-amber-700 font-semibold mt-0.5">
+                            <FileText className="w-3 h-3" /> {lv.attachment}
                           </span>
                         )}
                       </td>
-                    )}
-                  </tr>
-                );
-              }))}
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <StatusPill status={lv.status} />
+                      </td>
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {canApprove && lv.status === 'Pending' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onLeaveDecision(lv.id, 'Approved')}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-2xs transition"
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onLeaveDecision(lv.id, 'Rejected')}
+                                className="px-3 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold transition"
+                              >
+                                Reject
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onSendLeaveWhatsApp(lv, waEventType)}
+                            title="Open pre-filled WhatsApp notification"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold transition"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>{waLabel}</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>

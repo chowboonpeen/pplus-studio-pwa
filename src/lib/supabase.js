@@ -436,5 +436,20 @@ export const sbStudio = {
     if (error) throw new Error(error.message || 'Storage upload failed');
     const { data } = supabase.storage.from(SUPABASE_STORAGE_BUCKET).getPublicUrl(path);
     return data?.publicUrl || safeName;
+  },
+
+  async sendWhatsAppNotification(payload) {
+    if (!supabase) return { delivered: false, mode: 'offline' };
+    try {
+      const { data, error } = await supabase.functions.invoke('whatsapp-notify', {
+        body: payload
+      });
+      if (error) {
+        return { delivered: false, mode: 'error', error: error.message };
+      }
+      return data || { delivered: false, mode: 'standby' };
+    } catch (err) {
+      return { delivered: false, mode: 'error', error: err.message };
+    }
   }
 };
