@@ -1,4 +1,4 @@
-import { Award, Ban, CheckCircle2, Filter, Star } from 'lucide-react';
+import { Award, Ban, CheckCircle2, Filter, Pencil, Star, Trash2, X } from 'lucide-react';
 import {
   RATING_CRITERIA,
   RATING_MAX_STARS,
@@ -14,9 +14,13 @@ export function RatingsTab({
   currentRole,
   staffList,
   ratings,
+  editingRatingId,
   ratingForm,
   setRatingForm,
   onSubmitRating,
+  onEditRatingClick,
+  onCancelEditRating,
+  onRequestDeleteRating,
   selectedDesignerFilter,
   setSelectedDesignerFilter
 }) {
@@ -97,19 +101,37 @@ export function RatingsTab({
               <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-stone-100">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-xl bg-[#111315] text-amber-400 flex items-center justify-center shrink-0">
-                    <Star className="w-4 h-4 fill-amber-400" />
+                    {editingRatingId ? (
+                      <Pencil className="w-4 h-4" />
+                    ) : (
+                      <Star className="w-4 h-4 fill-amber-400" />
+                    )}
                   </div>
                   <div className="min-w-0">
                     <h2 className="font-bold text-stone-900 text-base tracking-tight">
-                      Chief Designer Periodic Rating
+                      {editingRatingId
+                        ? 'Edit Periodic Scorecard'
+                        : 'Chief Designer Periodic Rating'}
                     </h2>
                     <p className="text-xs text-stone-500">
                       1–10 Stars • Exclude any criterion not applicable this period
                     </p>
                   </div>
                 </div>
-                <div className="px-3 py-1.5 rounded-xl bg-[#111315] text-amber-300 font-mono text-xs font-extrabold tabular-nums shrink-0">
-                  {liveAverage} / 10
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {editingRatingId && (
+                    <button
+                      type="button"
+                      onClick={onCancelEditRating}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] font-bold transition"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Cancel</span>
+                    </button>
+                  )}
+                  <div className="px-3 py-1.5 rounded-xl bg-[#111315] text-amber-300 font-mono text-xs font-extrabold tabular-nums">
+                    {liveAverage} / 10
+                  </div>
                 </div>
               </div>
 
@@ -288,6 +310,8 @@ export function RatingsTab({
               >
                 {includedEntries.length === 0
                   ? 'Include at least 1 criterion to submit'
+                  : editingRatingId
+                  ? `Save Scorecard Changes (${liveAverage} / 10.0)`
                   : `Publish Periodic Rating (${liveAverage} / 10.0)`}
               </button>
             </form>
@@ -345,7 +369,11 @@ export function RatingsTab({
                   return (
                     <div
                       key={r.id}
-                      className="p-4 rounded-xl bg-stone-50/80 border border-stone-200/90 space-y-3"
+                      className={`p-4 rounded-xl border space-y-3 transition ${
+                        editingRatingId === r.id
+                          ? 'bg-amber-50/60 border-amber-300 shadow-xs'
+                          : 'bg-stone-50/80 border-stone-200/90'
+                      }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -357,9 +385,33 @@ export function RatingsTab({
                             ({includedCount}/{RATING_CRITERIA.length} criteria)
                           </span>
                         </div>
-                        <div className="flex items-center gap-1 bg-amber-50 border border-amber-200 text-amber-900 px-2.5 py-1 rounded-lg text-xs font-mono font-bold tabular-nums">
-                          <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-600" />
-                          {avg} / 10.0
+                        <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-1 bg-amber-50 border border-amber-200 text-amber-900 px-2.5 py-1 rounded-lg text-xs font-mono font-bold tabular-nums">
+                            <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-600" />
+                            {avg} / 10.0
+                          </div>
+                          {currentRole === 'lead' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onEditRatingClick(r)}
+                                title="Edit Scorecard"
+                                aria-label="Edit Scorecard"
+                                className="p-1.5 rounded-lg bg-white hover:bg-[#111315] text-stone-600 hover:text-white border border-stone-200 transition"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onRequestDeleteRating(r)}
+                                title="Delete Scorecard"
+                                aria-label="Delete Scorecard"
+                                className="p-1.5 rounded-lg bg-white hover:bg-rose-50 text-stone-500 hover:text-rose-600 border border-stone-200 hover:border-rose-200 transition"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
 

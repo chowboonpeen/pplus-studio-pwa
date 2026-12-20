@@ -1,10 +1,38 @@
-import { Camera, FileText, Filter, PenTool, Star } from 'lucide-react';
+import {
+  Camera,
+  ExternalLink,
+  FileText,
+  Filter,
+  Loader2,
+  PenTool,
+  Star,
+  X
+} from 'lucide-react';
 import {
   DESIGN_STAGES,
+  PRIMARY_LOG_STAGES,
   RATING_CRITERIA,
   getAvgRating,
   getIncludedCriteriaCount
 } from '../../constants/studioData';
+
+function getReadableFileName(urlOrName = '') {
+  if (!urlOrName) return '';
+  if (urlOrName.startsWith('data:')) return 'Attached Image';
+  const lastSegment = urlOrName.split('/').pop() || urlOrName;
+  return decodeURIComponent(lastSegment).replace(/^\d{10,}_/, '');
+}
+
+function isImageAttachment(urlOrName = '') {
+  return (
+    urlOrName.startsWith('data:image/') ||
+    /\.(jpg|jpeg|png|webp|gif|bmp)(\?.*)?$/i.test(urlOrName)
+  );
+}
+
+function isLinkableUrl(urlOrName = '') {
+  return /^https?:\/\//i.test(urlOrName) || urlOrName.startsWith('data:');
+}
 
 const inputCls =
   'w-full p-2.5 rounded-xl bg-stone-50 border border-stone-300 text-xs sm:text-sm font-medium text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-stone-900 focus:bg-white transition';
@@ -18,6 +46,8 @@ export function WorkReportTab({
   ratings,
   logForm,
   setLogForm,
+  uploadingLogFile,
+  onUploadLogFile,
   onSelectLogProject,
   onSubmitDailyLog,
   selectedDesignerFilter,
@@ -109,7 +139,7 @@ export function WorkReportTab({
                     onChange={(e) => setLogForm({ ...logForm, stage: e.target.value })}
                     className={`${inputCls} font-semibold`}
                   >
-                    {DESIGN_STAGES.map((st) => (
+                    {PRIMARY_LOG_STAGES.map((st) => (
                       <option key={st} value={st}>
                         {st}
                       </option>
@@ -199,31 +229,56 @@ export function WorkReportTab({
 
               <div className="p-3 rounded-xl border border-dashed border-stone-300 bg-stone-50 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs text-stone-600 min-w-0">
-                  <Camera className="w-4 h-4 text-amber-600 shrink-0" />
+                  {uploadingLogFile ? (
+                    <Loader2 className="w-4 h-4 text-amber-600 animate-spin shrink-0" />
+                  ) : (
+                    <Camera className="w-4 h-4 text-amber-600 shrink-0" />
+                  )}
                   <span className="truncate font-medium">
-                    {logForm.photoTag || 'Attach Site Photo / Render JPG'}
+                    {uploadingLogFile
+                      ? 'Uploading file to Supabase Storage...'
+                      : logForm.photoTag
+                      ? getReadableFileName(logForm.photoTag)
+                      : 'Attach Site Photo / Render / PDF'}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLogForm({
-                      ...logForm,
-                      photoTag: `Site_Render_${Math.floor(100 + Math.random() * 900)}.jpg`
-                    })
-                  }
-                  className="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-white border border-stone-300 hover:bg-stone-100 text-stone-800 shrink-0 transition"
-                >
-                  + Attach File
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {logForm.photoTag && !uploadingLogFile && (
+                    <button
+                      type="button"
+                      onClick={() => setLogForm({ ...logForm, photoTag: '' })}
+                      aria-label="Remove attachment"
+                      className="p-1.5 rounded-lg bg-white border border-stone-300 text-stone-500 hover:text-rose-600 hover:border-rose-200 transition"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <label
+                    className={`text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-white border border-stone-300 hover:bg-stone-100 text-stone-800 transition cursor-pointer ${
+                      uploadingLogFile ? 'opacity-60 pointer-events-none' : ''
+                    }`}
+                  >
+                    <span>{logForm.photoTag ? 'Replace' : '+ Attach File'}</span>
+                    <input
+                      type="file"
+                      accept="image/*,.pdf,.dwg,.dxf,.doc,.docx,.xls,.xlsx"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) onUploadLogFile(file);
+                        e.target.value = '';
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
               </div>
 
               <button
                 type="submit"
-                disabled={projects.length === 0}
+                disabled={projects.length === 0 || uploadingLogFile}
                 className="w-full py-3 rounded-xl bg-[#111315] hover:bg-stone-800 disabled:opacity-50 text-white text-xs sm:text-sm font-bold transition shadow-sm"
               >
-                Submit Today’s Progress Log
+                {uploadingLogFile ? 'Uploading Attachment...' : 'Submit Today’s Progress Log'}
               </button>
             </form>
           </div>
@@ -397,11 +452,46 @@ export function WorkReportTab({
                       <p className="text-xs sm:text-sm text-stone-700 leading-relaxed">
                         {log.notes}
                       </p>
+                      {log.photoTag &&
+                        isLinkableUrl(log.photoTag) &&
+                        isImageAttachment(log.photoTag) && (
+                          <a
+                            href={log.photoTag}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block w-fit overflow-hidden rounded-xl border border-stone-200 hover:border-amber-400 transition"
+                          >
+                            <img
+                              src={log.photoTag}
+                              alt={getReadableFileName(log.photoTag)}
+                              className="max-h-40 w-auto object-cover"
+                            />
+                          </a>
+                        )}
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-200/70 text-[11px] text-stone-500">
-                        <span className="inline-flex items-center gap-1.5 text-stone-700 font-semibold bg-white px-2.5 py-1 rounded-lg border border-stone-200">
-                          <FileText className="w-3.5 h-3.5 text-amber-600" />
-                          {log.photoTag}
-                        </span>
+                        {log.photoTag ? (
+                          isLinkableUrl(log.photoTag) ? (
+                            <a
+                              href={log.photoTag}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 text-stone-800 hover:text-amber-700 font-semibold bg-white px-2.5 py-1 rounded-lg border border-stone-200 hover:border-amber-300 transition"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                              <span className="truncate max-w-[220px]">
+                                {getReadableFileName(log.photoTag)}
+                              </span>
+                              <ExternalLink className="w-3 h-3 text-stone-400 shrink-0" />
+                            </a>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 text-stone-700 font-semibold bg-white px-2.5 py-1 rounded-lg border border-stone-200">
+                              <FileText className="w-3.5 h-3.5 text-amber-600" />
+                              {getReadableFileName(log.photoTag)}
+                            </span>
+                          )
+                        ) : (
+                          <span className="text-stone-400">No attachment</span>
+                        )}
                         <span className="font-mono">Logged on {log.date}</span>
                       </div>
                     </div>

@@ -6,8 +6,10 @@ import {
   ChevronUp,
   Clock,
   Clock4,
+  Pencil,
   Plus,
   Star,
+  Trash2,
   Users,
   Wallet
 } from 'lucide-react';
@@ -32,6 +34,8 @@ export function DashboardTab({
   onToggleProjectExpand,
   getProjectMetrics,
   onOpenProjectModal,
+  onEditProject,
+  onRequestRemoveProject,
   onSelectTab
 }) {
   const activeStaffCount = staffList.filter((s) => s.status === 'Active').length;
@@ -194,6 +198,34 @@ export function DashboardTab({
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {(currentRole === 'lead' || currentRole === 'director') && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onEditProject(prj);
+                              }}
+                              title="Edit Project"
+                              aria-label={`Edit ${prj.name}`}
+                              className="p-1.5 rounded-lg bg-white hover:bg-[#111315] text-stone-600 hover:text-white border border-stone-200 transition"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onRequestRemoveProject(prj);
+                              }}
+                              title="Delete Project (Admin Password Required)"
+                              aria-label={`Delete ${prj.name}`}
+                              className="p-1.5 rounded-lg bg-white hover:bg-rose-50 text-stone-500 hover:text-rose-600 border border-stone-200 hover:border-rose-200 transition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
                         <span className="text-[11px] font-mono font-bold px-2 py-1 rounded-lg bg-white border border-stone-200 text-stone-700 inline-flex items-center gap-1 tabular-nums">
                           <Clock4 className="w-3 h-3 text-amber-600" />
                           {totalHours.toFixed(1)}h
@@ -398,6 +430,34 @@ export function DashboardTab({
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {(currentRole === 'lead' || currentRole === 'director') && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onEditProject(prj);
+                              }}
+                              title="Edit Project"
+                              aria-label={`Edit ${prj.name}`}
+                              className="p-1.5 rounded-lg bg-white hover:bg-[#111315] text-stone-600 hover:text-white border border-stone-200 transition"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onRequestRemoveProject(prj);
+                              }}
+                              title="Delete Project (Admin Password Required)"
+                              aria-label={`Delete ${prj.name}`}
+                              className="p-1.5 rounded-lg bg-white hover:bg-rose-50 text-stone-500 hover:text-rose-600 border border-stone-200 hover:border-rose-200 transition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
                         <span className="text-[11px] font-mono font-bold px-2 py-1 rounded-lg bg-white border border-stone-200 text-stone-700 inline-flex items-center gap-1 tabular-nums">
                           <Clock4 className="w-3 h-3 text-amber-600" />
                           {totalHours.toFixed(1)}h

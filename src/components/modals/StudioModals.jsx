@@ -2,9 +2,13 @@ import {
   AlertTriangle,
   CalendarDays,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   Flag,
   FolderPlus,
+  KeyRound,
+  Pencil,
   Printer,
   Receipt,
   Smartphone,
@@ -175,6 +179,7 @@ export function LeaveModal({ isOpen, onClose, leaveForm, setLeaveForm, onSubmit 
 export function ProjectModal({
   isOpen,
   onClose,
+  editingProjectId = null,
   projectForm,
   setProjectForm,
   staffList,
@@ -184,11 +189,15 @@ export function ProjectModal({
     <ModalShell
       isOpen={isOpen}
       onClose={onClose}
-      title="Add New Studio Project"
-      subtitle="Set quotation details, client info, and 6-stage assignments"
+      title={editingProjectId ? 'Edit Studio Project' : 'Add New Studio Project'}
+      subtitle={
+        editingProjectId
+          ? 'Update quotation info, client, and stage assignments (progress preserved)'
+          : 'Set quotation details, client info, and 6-stage assignments'
+      }
       maxWidth="max-w-xl"
       headerTone="dark"
-      icon={FolderPlus}
+      icon={editingProjectId ? Pencil : FolderPlus}
     >
       <form onSubmit={onSubmit} className="p-5 sm:p-6 overflow-y-auto space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -306,7 +315,7 @@ export function ProjectModal({
             type="submit"
             className="px-5 py-2.5 rounded-xl bg-[#111315] hover:bg-stone-800 text-white text-xs font-bold shadow-sm transition"
           >
-            Create Project
+            {editingProjectId ? 'Save Project Changes' : 'Create Project'}
           </button>
         </div>
       </form>
@@ -989,6 +998,145 @@ export function PayslipModal({ selectedPayslipRow, payrollMonth, onClose, onDown
               className="px-4 py-2.5 rounded-xl border border-stone-300 text-stone-700 hover:bg-stone-100 text-xs font-bold transition"
             >
               Close
+            </button>
+          </div>
+        </div>
+      )}
+    </ModalShell>
+  );
+}
+
+export function RemoveProjectModal({
+  projectToRemove,
+  onClose,
+  onSubmit,
+  removeProjPassword,
+  setRemoveProjPassword,
+  showRemoveProjPwd,
+  setShowRemoveProjPwd,
+  removeProjError,
+  setRemoveProjError,
+  verifyingDelete
+}) {
+  return (
+    <ModalShell
+      isOpen={Boolean(projectToRemove)}
+      onClose={onClose}
+      title="Delete Project Permanently"
+      subtitle="Admin Login Password Verification Required"
+      maxWidth="max-w-md"
+      headerTone="danger"
+      icon={AlertTriangle}
+    >
+      {projectToRemove && (
+        <form onSubmit={onSubmit} className="p-5 sm:p-6 space-y-4 overflow-y-auto">
+          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1">
+            <p className="font-bold">
+              Target Project: [{projectToRemove.quotationNo}] {projectToRemove.name}
+            </p>
+            <p>Client: {projectToRemove.client}</p>
+            <p className="pt-1 text-rose-700 leading-relaxed">
+              This action permanently deletes the project from Supabase and local storage.
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-stone-700 mb-1.5">
+              Enter Admin Login Password to Confirm *
+            </label>
+            <div className="relative">
+              <KeyRound className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type={showRemoveProjPwd ? 'text' : 'password'}
+                required
+                autoFocus
+                value={removeProjPassword}
+                onChange={(e) => {
+                  setRemoveProjPassword(e.target.value);
+                  setRemoveProjError('');
+                }}
+                placeholder="Enter Admin password"
+                className="w-full pl-9 pr-10 py-2.5 rounded-xl bg-stone-50 border border-stone-300 text-sm font-medium text-stone-900 focus:outline-none focus:ring-2 focus:ring-stone-900 focus:bg-white transition"
+              />
+              <button
+                type="button"
+                onClick={() => setShowRemoveProjPwd((p) => !p)}
+                aria-label={showRemoveProjPwd ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-800"
+              >
+                {showRemoveProjPwd ? (
+                  <EyeOff className="w-4 h-4" />
+                ) : (
+                  <Eye className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+            {removeProjError && (
+              <p className="text-xs font-bold text-rose-600 mt-1.5">{removeProjError}</p>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-stone-100">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={verifyingDelete}
+              className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{verifyingDelete ? 'Verifying...' : 'Verify & Delete Project'}</span>
+            </button>
+          </div>
+        </form>
+      )}
+    </ModalShell>
+  );
+}
+
+export function RemoveRatingModal({ ratingToDelete, designerName, avgScore, onClose, onConfirm }) {
+  return (
+    <ModalShell
+      isOpen={Boolean(ratingToDelete)}
+      onClose={onClose}
+      title="Delete Performance Scorecard"
+      subtitle="Permanent deletion from Studio Scorecards and Supabase"
+      maxWidth="max-w-md"
+      headerTone="danger"
+      icon={Trash2}
+    >
+      {ratingToDelete && (
+        <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
+          <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1.5">
+            <p className="font-bold">
+              Designer: {designerName || 'Designer'} • Score: {avgScore} / 10.0
+            </p>
+            <p className="text-rose-800">Evaluation Period: {ratingToDelete.periodLabel}</p>
+            {ratingToDelete.remarks && (
+              <p className="text-rose-700 italic line-clamp-2">“{ratingToDelete.remarks}”</p>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-stone-100">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => onConfirm(ratingToDelete)}
+              className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete Scorecard</span>
             </button>
           </div>
         </div>

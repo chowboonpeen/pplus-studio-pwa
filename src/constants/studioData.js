@@ -17,6 +17,8 @@ export const DESIGN_STAGES = [
   'Material Sourcing'
 ];
 
+export const PRIMARY_LOG_STAGES = ['Site Measurement', ...DESIGN_STAGES];
+
 export const STAFF_DESIGNATIONS = [
   'Managing Director',
   'Operation Director',

@@ -297,6 +297,15 @@ export const sbStudio = {
     return data;
   },
 
+  async verifyCredentials(email, password) {
+    if (!isolatedAuthClient || !email || !password) return false;
+    const { data, error } = await isolatedAuthClient.auth.signInWithPassword({
+      email,
+      password
+    });
+    return Boolean(!error && data?.user);
+  },
+
   async signUpAuthUser(email, password) {
     if (!isolatedAuthClient) return null;
     const { data, error } = await isolatedAuthClient.auth.signUp({ email, password });

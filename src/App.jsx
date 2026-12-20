@@ -30,6 +30,7 @@ import {
   createDefaultCriteriaScores,
   createDefaultExcludedCriteria,
   formatPeriodRange,
+  getAvgRating,
   getCurrentMonthLabel,
   getTodayIso,
   resolveAppRoleFromDesignation
@@ -55,6 +56,8 @@ import {
   PayslipModal,
   ProjectModal,
   PwaInstallModal,
+  RemoveProjectModal,
+  RemoveRatingModal,
   RemoveUserModal,
   UserModal
 } from './components/modals/StudioModals';
@@ -113,6 +116,28 @@ function loadPersistedSession(staffList) {
   } catch {
     return null;
   }
+}
+
+function parsePeriodLabelToIso(periodLabel) {
+  const today = getTodayIso();
+  if (!periodLabel || typeof periodLabel !== 'string') {
+    return { startDate: today, endDate: today };
+  }
+  const parts = periodLabel.split(/\s*[–—-]\s*/);
+  const toIso = (part) => {
+    const dt = new Date(part);
+    if (Number.isNaN(dt.getTime())) return null;
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  };
+  const start = parts[0] ? toIso(parts[0]) : null;
+  const end = parts[1] ? toIso(parts[1]) : start;
+  return {
+    startDate: start || today,
+    endDate: end || start || today
+  };
 }
 
 export default function App() {
@@ -178,6 +203,15 @@ export default function App() {
   const [showLeaveModal, setShowLeaveModal] = useState(false);
   const [showClaimModal, setShowClaimModal] = useState(false);
   const [showProjectModal, setShowProjectModal] = useState(false);
+  const [editingProjectId, setEditingProjectId] = useState(null);
+  const [projectToRemove, setProjectToRemove] = useState(null);
+  const [removeProjPassword, setRemoveProjPassword] = useState('');
+  const [showRemoveProjPwd, setShowRemoveProjPwd] = useState(false);
+  const [removeProjError, setRemoveProjError] = useState('');
+  const [verifyingDelete, setVerifyingDelete] = useState(false);
+  const [editingRatingId, setEditingRatingId] = useState(null);
+  const [ratingToDelete, setRatingToDelete] = useState(null);
+  const [uploadingLogFile, setUploadingLogFile] = useState(false);
   const [showHolidayModal, setShowHolidayModal] = useState(false);
   const [showUserModal, setShowUserModal] = useState(false);
   const [userToDelete, setUserToDelete] = useState(null);
@@ -730,17 +764,58 @@ export default function App() {
     });
   };
 
+  const handleUploadLogFile = async (file) => {
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      triggerToast('File is too large. Please upload a file under 15 MB.', 'info');
+      return;
+    }
+
+    setUploadingLogFile(true);
+    try {
+      if (sbStudio.isConfigured && isOnline) {
+        const publicUrl = await sbStudio.uploadDocument('daily-logs', file);
+        setLogForm((prev) => ({ ...prev, photoTag: publicUrl || file.name }));
+        triggerToast(`Attached "${file.name}" to daily work report.`);
+      } else if (file.type?.startsWith('image/') && file.size <= 2 * 1024 * 1024) {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Could not read file'));
+          reader.readAsDataURL(file);
+        });
+        setLogForm((prev) => ({ ...prev, photoTag: dataUrl || file.name }));
+        triggerToast(`Attached "${file.name}" (offline cache).`, 'info');
+      } else {
+        setLogForm((prev) => ({ ...prev, photoTag: file.name }));
+        triggerToast(`Attached "${file.name}" locally (offline mode).`, 'info');
+      }
+    } catch (err) {
+      triggerToast(`File upload failed: ${err.message}`, 'info');
+    } finally {
+      setUploadingLogFile(false);
+    }
+  };
+
   const handleAddDailyLog = async (e) => {
     e.preventDefault();
     if (!logForm.notes.trim() || !logForm.project) return;
-    const activeStagePct = Math.min(
-      100,
-      Math.max(0, Number(logForm.stageProgressMap[logForm.stage]) || 0)
+    const hasStageProgress = Object.prototype.hasOwnProperty.call(
+      logForm.stageProgressMap,
+      logForm.stage
     );
+    const activeStagePct = hasStageProgress
+      ? Math.min(100, Math.max(0, Number(logForm.stageProgressMap[logForm.stage]) || 0))
+      : Math.round(
+          DESIGN_STAGES.reduce(
+            (sum, st) =>
+              sum + Math.min(100, Math.max(0, Number(logForm.stageProgressMap[st]) || 0)),
+            0
+          ) / DESIGN_STAGES.length
+        );
     const logDate = getTodayIso();
     const hoursNum = parseFloat(logForm.hours) || 8;
-    const attachmentName =
-      logForm.photoTag || `Progress_${Date.now().toString().slice(-4)}.jpg`;
+    const attachmentValue = (logForm.photoTag || '').trim();
 
     const targetProject = projects.find((p) => p.name === logForm.project);
     const updatedStages = targetProject ? { ...targetProject.stages } : null;
@@ -762,7 +837,7 @@ export default function App() {
       progress: activeStagePct,
       hours: hoursNum,
       notes: logForm.notes,
-      photoTag: attachmentName
+      photoTag: attachmentValue
     };
 
     if (sbStudio.isConfigured && isOnline) {
@@ -774,7 +849,7 @@ export default function App() {
           progress_pct: activeStagePct,
           hours_spent: hoursNum,
           notes: logForm.notes,
-          attachment_url: attachmentName,
+          attachment_url: attachmentValue || null,
           log_date: logDate
         });
         if (dbRow) savedLog = mapLogRowToUi(dbRow);
@@ -798,11 +873,121 @@ export default function App() {
     triggerToast(`Daily report logged & stage progressions synced for "${logForm.project}".`);
   };
 
-  const handleAddProject = async (e) => {
+  const resetProjectForm = (nextIdx = projects.length + 1) => {
+    const defaultAssignee =
+      staffList.find((s) => s.status === 'Active')?.id || MASTER_ADMIN_ACCOUNT.id;
+    setEditingProjectId(null);
+    setShowProjectModal(false);
+    setProjectForm({
+      quotationNo: `QT-2026-${String(nextIdx).padStart(3, '0')}`,
+      name: '',
+      client: '',
+      contractAmount: '',
+      stages: Object.fromEntries(
+        DESIGN_STAGES.map((st) => [st, { assignedStaffId: defaultAssignee, targetDate: '' }])
+      )
+    });
+  };
+
+  const handleOpenCreateProject = () => {
+    const defaultAssignee =
+      staffList.find((s) => s.status === 'Active')?.id || MASTER_ADMIN_ACCOUNT.id;
+    setEditingProjectId(null);
+    setProjectForm({
+      quotationNo: `QT-2026-${String(projects.length + 1).padStart(3, '0')}`,
+      name: '',
+      client: '',
+      contractAmount: '',
+      stages: Object.fromEntries(
+        DESIGN_STAGES.map((st) => [st, { assignedStaffId: defaultAssignee, targetDate: '' }])
+      )
+    });
+    setShowProjectModal(true);
+  };
+
+  const handleEditProjectClick = (prj) => {
+    const defaultAssignee =
+      staffList.find((s) => s.status === 'Active')?.id || MASTER_ADMIN_ACCOUNT.id;
+    setEditingProjectId(prj.id);
+    setProjectForm({
+      quotationNo: prj.quotationNo || '',
+      name: prj.name || '',
+      client: prj.client || '',
+      contractAmount: prj.contractAmount ? String(prj.contractAmount) : '',
+      stages: Object.fromEntries(
+        DESIGN_STAGES.map((st) => [
+          st,
+          {
+            progress: prj.stages?.[st]?.progress ?? 0,
+            assignedStaffId: prj.stages?.[st]?.assignedStaffId || defaultAssignee,
+            targetDate: prj.stages?.[st]?.targetDate || ''
+          }
+        ])
+      )
+    });
+    setShowProjectModal(true);
+  };
+
+  const handleSaveProject = async (e) => {
     e.preventDefault();
     if (!projectForm.name.trim() || !projectForm.client.trim()) return;
 
-    const defaultAssignee = staffList[0]?.id || MASTER_ADMIN_ACCOUNT.id;
+    const defaultAssignee =
+      staffList.find((s) => s.status === 'Active')?.id || MASTER_ADMIN_ACCOUNT.id;
+    const projectName = projectForm.name.trim();
+    const clientName = projectForm.client.trim();
+    const contractAmount = parseFloat(projectForm.contractAmount) || 0;
+
+    if (editingProjectId) {
+      const existing = projects.find((p) => p.id === editingProjectId);
+      const quotationNo =
+        projectForm.quotationNo.trim() || existing?.quotationNo || 'QT-2026-001';
+      const stagesPayload = {};
+      DESIGN_STAGES.forEach((st) => {
+        stagesPayload[st] = {
+          progress: existing?.stages?.[st]?.progress ?? projectForm.stages[st]?.progress ?? 0,
+          assignedStaffId: projectForm.stages[st]?.assignedStaffId || defaultAssignee,
+          targetDate: projectForm.stages[st]?.targetDate || ''
+        };
+      });
+
+      let updatedProject = {
+        ...existing,
+        id: editingProjectId,
+        quotationNo,
+        name: projectName,
+        client: clientName,
+        contractAmount,
+        stages: stagesPayload
+      };
+
+      if (sbStudio.isConfigured && isOnline) {
+        try {
+          const dbRow = await sbStudio.updateRow('projects', editingProjectId, {
+            quotation_no: quotationNo,
+            project_name: projectName,
+            client_name: clientName,
+            contract_amount: contractAmount,
+            stages: stagesPayload
+          });
+          if (dbRow) updatedProject = mapProjectRowToUi(dbRow);
+        } catch (err) {
+          triggerToast(`Failed to sync project update: ${err.message}`, 'info');
+          return;
+        }
+      }
+
+      setProjects((prev) =>
+        prev.map((p) => (p.id === editingProjectId ? updatedProject : p))
+      );
+      if (existing && existing.name !== updatedProject.name && logForm.project === existing.name) {
+        setLogForm((prev) => ({ ...prev, project: updatedProject.name }));
+      }
+      resetProjectForm(projects.length + 1);
+      triggerToast(`Updated project "${updatedProject.name}" (${updatedProject.quotationNo}).`);
+      return;
+    }
+
     const stagesPayload = {};
     DESIGN_STAGES.forEach((st) => {
       stagesPayload[st] = {
@@ -815,9 +1000,6 @@ export default function App() {
     const nextIndex = projects.length + 1;
     const quotationNo =
       projectForm.quotationNo.trim() || `QT-2026-${String(nextIndex).padStart(3, '0')}`;
-    const projectName = projectForm.name.trim();
-    const clientName = projectForm.client.trim();
-    const contractAmount = parseFloat(projectForm.contractAmount) || 0;
 
     let newProject = {
       id: `PRJ-${String(nextIndex).padStart(2, '0')}-${Date.now().toString().slice(-3)}`,
@@ -852,17 +1034,97 @@ export default function App() {
       }));
     }
     setExpandedProjects((prev) => ({ ...prev, [newProject.id]: true }));
-    setShowProjectModal(false);
-    setProjectForm({
-      quotationNo: `QT-2026-${String(nextIndex + 1).padStart(3, '0')}`,
-      name: '',
-      client: '',
-      contractAmount: '',
-      stages: Object.fromEntries(
-        DESIGN_STAGES.map((st) => [st, { assignedStaffId: defaultAssignee, targetDate: '' }])
-      )
-    });
+    resetProjectForm(nextIndex + 1);
     triggerToast(`Project "${newProject.name}" (${newProject.quotationNo}) created!`);
+  };
+
+  const handleRequestRemoveProject = (prj) => {
+    setProjectToRemove(prj);
+    setRemoveProjPassword('');
+    setShowRemoveProjPwd(false);
+    setRemoveProjError('');
+  };
+
+  const handleCloseRemoveProject = () => {
+    if (verifyingDelete) return;
+    setProjectToRemove(null);
+    setRemoveProjPassword('');
+    setShowRemoveProjPwd(false);
+    setRemoveProjError('');
+  };
+
+  const handleConfirmRemoveProject = async (e) => {
+    e.preventDefault();
+    if (!projectToRemove) return;
+    if (!removeProjPassword) {
+      setRemoveProjError('Please enter the Admin login password to confirm deletion.');
+      return;
+    }
+
+    setVerifyingDelete(true);
+    setRemoveProjError('');
+    try {
+      let isAdminPasswordValid = false;
+
+      if (sbStudio.isConfigured && isOnline) {
+        isAdminPasswordValid = await sbStudio.verifyCredentials(
+          MASTER_ADMIN_EMAIL,
+          removeProjPassword
+        );
+        if (
+          !isAdminPasswordValid &&
+          currentRole === 'director' &&
+          currentStaffProfile?.email &&
+          currentStaffProfile.email.toLowerCase() !== MASTER_ADMIN_EMAIL
+        ) {
+          isAdminPasswordValid = await sbStudio.verifyCredentials(
+            currentStaffProfile.email,
+            removeProjPassword
+          );
+        }
+      } else {
+        const masterRecord = staffList.find(
+          (s) => (s.email || '').toLowerCase() === MASTER_ADMIN_EMAIL
+        );
+        const masterLocalPwd = masterRecord?.password || MASTER_ADMIN_DEFAULT_PASSWORD;
+        isAdminPasswordValid =
+          removeProjPassword === masterLocalPwd ||
+          (currentRole === 'director' &&
+            Boolean(currentStaffProfile?.password) &&
+            removeProjPassword === currentStaffProfile.password);
+      }
+
+      if (!isAdminPasswordValid) {
+        setRemoveProjError('Incorrect Admin login password. Project deletion cancelled.');
+        return;
+      }
+
+      if (sbStudio.isConfigured && isOnline) {
+        await sbStudio.deleteRow('projects', projectToRemove.id);
+      }
+
+      const remainingProjects = projects.filter((p) => p.id !== projectToRemove.id);
+      setProjects(remainingProjects);
+      if (logForm.project === projectToRemove.name) {
+        const nextPrj = remainingProjects[0];
+        setLogForm((prev) => ({
+          ...prev,
+          project: nextPrj?.name || '',
+          stageProgressMap: Object.fromEntries(
+            DESIGN_STAGES.map((st) => [st, nextPrj?.stages?.[st]?.progress ?? 0])
+          )
+        }));
+      }
+      const deletedLabel = `[${projectToRemove.quotationNo}] ${projectToRemove.name}`;
+      setProjectToRemove(null);
+      setRemoveProjPassword('');
+      setShowRemoveProjPwd(false);
+      triggerToast(`Deleted project ${deletedLabel}.`, 'info');
+    } catch (err) {
+      setRemoveProjError(err.message || 'Could not delete project from Supabase.');
+    } finally {
+      setVerifyingDelete(false);
+    }
   };
 
   const handleAddHoliday = async (e) => {
@@ -1297,6 +1559,75 @@ export default function App() {
     );
   };
 
+  const handleEditRatingClick = (rating) => {
+    if (!rating) return;
+    const { startDate, endDate } = parsePeriodLabelToIso(rating.periodLabel);
+    const nextScores = createDefaultCriteriaScores(8);
+    const nextExcluded = createDefaultExcludedCriteria();
+
+    RATING_CRITERIA.forEach((c) => {
+      const val = rating.criteriaScores?.[c.key];
+      if (typeof val === 'number' && !Number.isNaN(val) && val > 0) {
+        nextScores[c.key] = val;
+        nextExcluded[c.key] = false;
+      } else {
+        nextExcluded[c.key] = true;
+      }
+    });
+
+    setEditingRatingId(rating.id);
+    setRatingForm({
+      staffId: rating.staffId,
+      startDate,
+      endDate,
+      criteriaScores: nextScores,
+      excludedCriteria: nextExcluded,
+      remarks: rating.remarks || ''
+    });
+    setSelectedDesignerFilter(rating.staffId);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleCancelEditRating = () => {
+    const today = getTodayIso();
+    const activeDesigners = staffList.filter(
+      (s) => s.role === 'Interior Designer' && s.status === 'Active'
+    );
+    setEditingRatingId(null);
+    setRatingForm((prev) => ({
+      staffId: activeDesigners.some((s) => s.id === prev.staffId)
+        ? prev.staffId
+        : activeDesigners[0]?.id || '',
+      startDate: today,
+      endDate: today,
+      criteriaScores: createDefaultCriteriaScores(8),
+      excludedCriteria: createDefaultExcludedCriteria(),
+      remarks: ''
+    }));
+  };
+
+  const handleConfirmDeleteRating = async (rating) => {
+    if (!rating) return;
+    if (sbStudio.isConfigured && isOnline) {
+      try {
+        await sbStudio.deleteRow('periodic_ratings', rating.id);
+      } catch (err) {
+        triggerToast(`Failed to delete scorecard from Supabase: ${err.message}`, 'info');
+        setRatingToDelete(null);
+        return;
+      }
+    }
+
+    setRatings((prev) => prev.filter((r) => r.id !== rating.id));
+    if (editingRatingId === rating.id) {
+      handleCancelEditRating();
+    }
+    setRatingToDelete(null);
+    triggerToast('Performance scorecard deleted.', 'info');
+  };
+
   const handleSubmitRating = async (e) => {
     e.preventDefault();
 
@@ -1304,7 +1635,9 @@ export default function App() {
       (s) => s.role === 'Interior Designer' && s.status === 'Active'
     );
     const targetDesigner =
-      activeDesigners.find((s) => s.id === ratingForm.staffId) || activeDesigners[0];
+      activeDesigners.find((s) => s.id === ratingForm.staffId) ||
+      staffList.find((s) => s.id === ratingForm.staffId) ||
+      activeDesigners[0];
 
     if (!targetDesigner) {
       triggerToast('No active designer available to rate.', 'info');
@@ -1339,6 +1672,50 @@ export default function App() {
     const legacyAccuracy = criteriaPayload.designExecution ?? 0;
     const legacyCommunication = criteriaPayload.collaborationComms ?? 0;
 
+    const dbPayload = {
+      staff_id: targetDesigner.id,
+      rated_by: ratedBy,
+      period_label: periodLabel,
+      criteria_scores: criteriaPayload,
+      max_score: RATING_MAX_STARS,
+      creativity: legacyCreativity,
+      timeline: legacyTimeline,
+      accuracy: legacyAccuracy,
+      communication: legacyCommunication,
+      remarks
+    };
+
+    if (editingRatingId) {
+      let updatedRating = {
+        id: editingRatingId,
+        staffId: targetDesigner.id,
+        periodLabel,
+        ratedBy,
+        maxScore: RATING_MAX_STARS,
+        criteriaScores: criteriaPayload,
+        creativity: legacyCreativity,
+        timeline: legacyTimeline,
+        accuracy: legacyAccuracy,
+        communication: legacyCommunication,
+        remarks
+      };
+
+      if (sbStudio.isConfigured && isOnline) {
+        try {
+          const dbRow = await sbStudio.updateRow('periodic_ratings', editingRatingId, dbPayload);
+          if (dbRow) updatedRating = mapRatingRowToUi(dbRow);
+        } catch (err) {
+          triggerToast(`Failed to update rating in Supabase: ${err.message}`, 'info');
+          return;
+        }
+      }
+
+      setRatings((prev) => prev.map((r) => (r.id === editingRatingId ? updatedRating : r)));
+      handleCancelEditRating();
+      triggerToast(`Updated 10-star periodic scorecard for ${targetDesigner.name}!`);
+      return;
+    }
+
     let newRating = {
       id: `rat-${Date.now()}`,
       staffId: targetDesigner.id,
@@ -1355,18 +1732,7 @@ export default function App() {
 
     if (sbStudio.isConfigured && isOnline) {
       try {
-        const dbRow = await sbStudio.insertRow('periodic_ratings', {
-          staff_id: targetDesigner.id,
-          rated_by: ratedBy,
-          period_label: periodLabel,
-          criteria_scores: criteriaPayload,
-          max_score: RATING_MAX_STARS,
-          creativity: legacyCreativity,
-          timeline: legacyTimeline,
-          accuracy: legacyAccuracy,
-          communication: legacyCommunication,
-          remarks
-        });
+        const dbRow = await sbStudio.insertRow('periodic_ratings', dbPayload);
         if (dbRow) newRating = mapRatingRowToUi(dbRow);
       } catch (err) {
         triggerToast(`Failed to sync rating to Supabase: ${err.message}`, 'info');
@@ -1810,7 +2176,9 @@ export default function App() {
               expandedProjects={expandedProjects}
               onToggleProjectExpand={toggleProjectExpand}
               getProjectMetrics={getProjectMetrics}
-              onOpenProjectModal={() => setShowProjectModal(true)}
+              onOpenProjectModal={handleOpenCreateProject}
+              onEditProject={handleEditProjectClick}
+              onRequestRemoveProject={handleRequestRemoveProject}
               onSelectTab={handleSelectTab}
             />
           )}
@@ -1825,6 +2193,8 @@ export default function App() {
               ratings={ratings}
               logForm={logForm}
               setLogForm={setLogForm}
+              uploadingLogFile={uploadingLogFile}
+              onUploadLogFile={handleUploadLogFile}
               onSelectLogProject={handleSelectLogProject}
               onSubmitDailyLog={handleAddDailyLog}
               selectedDesignerFilter={selectedDesignerFilter}
@@ -1838,9 +2208,13 @@ export default function App() {
               currentRole={currentRole}
               staffList={staffList}
               ratings={ratings}
+              editingRatingId={editingRatingId}
               ratingForm={ratingForm}
               setRatingForm={setRatingForm}
               onSubmitRating={handleSubmitRating}
+              onEditRatingClick={handleEditRatingClick}
+              onCancelEditRating={handleCancelEditRating}
+              onRequestDeleteRating={setRatingToDelete}
               selectedDesignerFilter={selectedDesignerFilter}
               setSelectedDesignerFilter={setSelectedDesignerFilter}
             />
@@ -1976,11 +2350,35 @@ export default function App() {
 
       <ProjectModal
         isOpen={showProjectModal}
-        onClose={() => setShowProjectModal(false)}
+        onClose={() => resetProjectForm(projects.length + 1)}
+        editingProjectId={editingProjectId}
         projectForm={projectForm}
         setProjectForm={setProjectForm}
         staffList={staffList}
-        onSubmit={handleAddProject}
+        onSubmit={handleSaveProject}
+      />
+
+      <RemoveProjectModal
+        projectToRemove={projectToRemove}
+        onClose={handleCloseRemoveProject}
+        onSubmit={handleConfirmRemoveProject}
+        removeProjPassword={removeProjPassword}
+        setRemoveProjPassword={setRemoveProjPassword}
+        showRemoveProjPwd={showRemoveProjPwd}
+        setShowRemoveProjPwd={setShowRemoveProjPwd}
+        removeProjError={removeProjError}
+        setRemoveProjError={setRemoveProjError}
+        verifyingDelete={verifyingDelete}
+      />
+
+      <RemoveRatingModal
+        ratingToDelete={ratingToDelete}
+        designerName={
+          staffList.find((s) => s.id === ratingToDelete?.staffId)?.name || 'Designer'
+        }
+        avgScore={getAvgRating(ratingToDelete)}
+        onClose={() => setRatingToDelete(null)}
+        onConfirm={handleConfirmDeleteRating}
       />
 
       <HolidayModal
